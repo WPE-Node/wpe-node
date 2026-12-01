@@ -44,6 +44,8 @@
           '';
 
           # The wrapper stands where the electron binary would, so the app's daemon and relaunches run through it too.
+          # Node's OpenSSL looks for the system's certificates in its own store path, which holds none, so it is sent to
+          # the system's folder, where NixOS also keeps the authorities its configuration adds.
           installPhase = ''
             runHook preInstall
             npm prune --omit=dev --ignore-scripts
@@ -52,7 +54,8 @@
             makeWrapper ${nodejs}/bin/node $out/bin/x-webview \
               --add-flags $out/lib/x-webview/dist/node/cli.js \
               --set X_WEBVIEW_GJS ${pkgs.gjs}/bin/gjs \
-              --set X_WEBVIEW_LAUNCHER $out/bin/x-webview
+              --set X_WEBVIEW_LAUNCHER $out/bin/x-webview \
+              --set-default SSL_CERT_DIR /etc/ssl/certs
             runHook postInstall
           '';
 

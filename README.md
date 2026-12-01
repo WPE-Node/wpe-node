@@ -66,6 +66,8 @@ The flake's `packages.default` is `x-webview` with GJS, GTK 3, WebKitGTK and GSt
 `aarch64-linux`. `lib.<system>.wrap_app { name; app; share; environment; path; }` turns a built Electron app folder into a launcher that
 runs it on X-WebView, with its preloads bundled at build time. `share` names a package whose desktop files and icons come
 along, `environment` sets variables for the app and `path` puts tools on its PATH.
+Unless `SSL_CERT_DIR` is already set, the launcher sets it to `/etc/ssl/certs`, so Node trusts the system's certificate
+authorities, including those a NixOS configuration adds.
 
 ## Settings
 
