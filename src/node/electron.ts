@@ -2,7 +2,8 @@
 
 import { app } from "./app.ts";
 import { clipboard, dialog, nativeTheme, Notification, powerMonitor, screen, shell } from "./system.ts";
-import { autoUpdater, contentTracing, crashReporter, globalShortcut, inAppPurchase, Menu, MenuItem, nativeImage, NativeImage, protocol, safeStorage, session, systemPreferences, Tray } from "./stubs.ts";
+import { autoUpdater, contentTracing, crashReporter, globalShortcut, inAppPurchase, Menu, MenuItem, nativeImage, NativeImage, safeStorage, systemPreferences, Tray } from "./stubs.ts";
+import { protocol, session } from "./web.ts";
 import { BrowserWindow, ipcMain, WebContents } from "./windows.ts";
 
 export { app, autoUpdater, BrowserWindow, clipboard, contentTracing, crashReporter, dialog, globalShortcut, inAppPurchase, ipcMain, Menu, MenuItem, nativeImage, NativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, Tray, WebContents };

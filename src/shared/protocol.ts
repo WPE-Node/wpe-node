@@ -84,7 +84,13 @@ export type MainMessage =
   | { type: "ipc_reply"; call_id: number; reply: string }
   | { type: "decide"; decision_id: number; allow: boolean }
   | { type: "set_theme"; source: "system" | "light" | "dark" }
+  // A URL scheme of the app's own, answered by protocol.handle; secure and cors as registerSchemesAsPrivileged gave them.
+  | { type: "register_scheme"; scheme: string; secure: boolean; cors: boolean }
+  | { type: "scheme_reply"; request_id: number; reply: SchemeReply }
   | { type: "quit" };
+
+// The answer to a scheme_request: the response's status, headers and body in base64, or why there is none.
+export type SchemeReply = { ok: true; status: number; headers: [string, string][]; body: string } | { ok: false; error: string };
 
 // ============================================================================
 // Host to main process
@@ -113,6 +119,8 @@ export type HostMessage =
   // A navigation or new window the main process allows or refuses with decide.
   | { type: "will_navigate"; window_id: number; decision_id: number; url: string }
   | { type: "open_window"; window_id: number; decision_id: number; url: string }
+  // A page's request for a URL in a registered scheme; the main process answers with scheme_reply.
+  | { type: "scheme_request"; request_id: number; url: string; method: string; headers: [string, string][] }
   | { type: "displays"; displays: DisplayInfo[] }
   | { type: "system_theme"; system_dark: boolean };
 

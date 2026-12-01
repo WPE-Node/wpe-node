@@ -6,9 +6,10 @@ import GioUnix from "gi://GioUnix";
 import GLib from "gi://GLib";
 import Gtk from "gi://Gtk?version=3.0";
 import JavaScriptCore from "gi://JavaScriptCore?version=4.1";
+import Soup from "gi://Soup?version=3.0";
 import WebKit from "gi://WebKit2?version=4.1";
 
-import type { DisplayInfo, HostMessage, HostRequest, MainMessage, WindowCommand, WindowEvent, WindowSettings } from "../shared/protocol.ts";
+import type { DisplayInfo, HostMessage, HostRequest, MainMessage, SchemeReply, WindowCommand, WindowEvent, WindowSettings } from "../shared/protocol.ts";
 
 // ============================================================================
 // Main process link
@@ -349,11 +350,13 @@ function answer_page(call_id: number, reply_text: string): void {
 // Window commands
 // ============================================================================
 
+// The code's value in the page's own scope, awaited first when it is a promise, as Electron's executeJavaScript gives it.
 function run_javascript(view: WebKit.WebView, code: string): Promise<string> {
+  const code_argument = new GLib.Variant("a{sv}", { code: new GLib.Variant("s", code) });
   return new Promise((resolve, reject) => {
-    view.evaluate_javascript(code, -1, null, null, null, (_source, result) => {
+    view.call_async_javascript_function("return (0, eval)(code);", -1, code_argument, null, null, null, (_source, result) => {
       try {
-        const value = view.evaluate_javascript_finish(result);
+        const value = view.call_async_javascript_function_finish(result);
         resolve(value.is_undefined() ? "null" : (value.to_json(0) ?? "null"));
       } catch (error) {
         reject(error instanceof Error ? error : new Error(String(error)));
@@ -567,6 +570,66 @@ async function answer_request(request: HostRequest): Promise<unknown> {
 }
 
 // ============================================================================
+// The app's own URL schemes
+// ============================================================================
+
+const registered_schemes = new Set<string>();
+const scheme_requests = new Map<number, WebKit.URISchemeRequest>();
+let next_scheme_request = 1;
+
+function read_request_headers(request: WebKit.URISchemeRequest): [string, string][] {
+  const headers: [string, string][] = [];
+  try {
+    request.get_http_headers()?.foreach((name, value) => void headers.push([name, value]));
+  } catch {
+    // Older WebKitGTK gives a custom scheme's request no headers.
+  }
+  return headers;
+}
+
+// Each request in the scheme goes to the main process, whose protocol.handle handler answers it.
+function register_scheme(scheme: string, secure: boolean, cors: boolean): void {
+  const context = WebKit.WebContext.get_default();
+  if (!registered_schemes.has(scheme)) {
+    registered_schemes.add(scheme);
+    context.register_uri_scheme(scheme, (request) => {
+      const request_id = next_scheme_request++;
+      scheme_requests.set(request_id, request);
+      let method = "GET";
+      try {
+        method = request.get_http_method() || "GET";
+      } catch {
+        // As with the headers, older WebKitGTK knows only GET here.
+      }
+      send({ type: "scheme_request", request_id, url: request.get_uri(), method, headers: read_request_headers(request) });
+    });
+  }
+  const security = context.get_security_manager();
+  if (secure) security.register_uri_scheme_as_secure(scheme);
+  if (cors) security.register_uri_scheme_as_cors_enabled(scheme);
+}
+
+function answer_scheme_request(request_id: number, reply: SchemeReply): void {
+  const request = scheme_requests.get(request_id);
+  scheme_requests.delete(request_id);
+  if (!request) return;
+  if (!reply.ok) {
+    request.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED, reply.error));
+    return;
+  }
+  const body = GLib.base64_decode(reply.body);
+  const response = WebKit.URISchemeResponse.new(Gio.MemoryInputStream.new_from_bytes(body), body.length);
+  response.set_status(reply.status, null);
+  const headers = new Soup.MessageHeaders(Soup.MessageHeadersType.RESPONSE);
+  for (const [name, value] of reply.headers) {
+    if (name.toLowerCase() === "content-type") response.set_content_type(value);
+    headers.append(name, value);
+  }
+  response.set_http_headers(headers);
+  request.finish_with_response(response);
+}
+
+// ============================================================================
 // Messages
 // ============================================================================
 
@@ -591,6 +654,12 @@ function handle_message(message: MainMessage): void {
       return;
     case "decide":
       settle_decision(message.decision_id, message.allow);
+      return;
+    case "register_scheme":
+      register_scheme(message.scheme, message.secure, message.cors);
+      return;
+    case "scheme_reply":
+      answer_scheme_request(message.request_id, message.reply);
       return;
     case "set_theme":
       theme_source = message.source;

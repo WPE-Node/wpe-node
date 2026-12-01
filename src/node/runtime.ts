@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { DisplayInfo, HostMessage } from "../shared/protocol.ts";
+import type { DisplayInfo, HostMessage, MainMessage } from "../shared/protocol.ts";
 import { host_environment, HostLink, rendering_mode, type RenderingMode } from "./host_link.ts";
 
 // ============================================================================
@@ -61,6 +61,14 @@ export const host_state = {
 
 let link: HostLink | null = null;
 
+// Orders the host needs before any page loads, such as the app's own URL schemes, sent again to a host started later.
+const host_setup: MainMessage[] = [];
+
+export function set_up_host(message: MainMessage): void {
+  host_setup.push(message);
+  link?.send(message);
+}
+
 export function has_host(): boolean {
   return link !== null;
 }
@@ -87,6 +95,7 @@ export function host(): HostLink {
     runtime_events.emit("host_message", message);
   });
   link.on("exit", () => runtime_events.emit("host_exit"));
+  for (const message of host_setup) link.send(message);
   return link;
 }
 
