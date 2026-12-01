@@ -26,6 +26,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (kind === "open_path" && message.request.path === "/missing") send({ type: "response", request_id: message.request_id, ok: false, error: "No such file" });
     else send({ type: "response", request_id: message.request_id, ok: true, result: answers[kind] ?? null });
   }
+  // A page asks for a URL in each scheme the app registers, as a cover image would.
+  if (message.type === "register_scheme") {
+    send({ type: "scheme_request", request_id: 1, url: `${message.scheme}://probe/picture`, method: "GET", headers: [["accept", "image/*"]] });
+  }
   if (message.type === "window" && message.command.kind === "load_url") {
     const window_id = message.window_id;
     if (message.command.url.includes("broken")) send({ type: "window_event", window_id, event: { kind: "did_fail_load", url: message.command.url, error: "Not found" } });

@@ -54,7 +54,9 @@ Measured on a PinePhone, frames per second:
 | `clipboard`                                    | Text; `readText` answers with the last text known to the app                            |
 | `powerMonitor`                                 | Present; idle time reads as 0                                                           |
 | `Menu`, `Tray`, `globalShortcut`               | Present and inert, since phone shells have no menu bar or tray                          |
-| `session`, `protocol`, `autoUpdater`           | Present and inert                                                                       |
+| `session`                                      | `fetch` with `setCertificateVerifyProc` deciding on servers no known authority signs     |
+| `protocol`                                     | `handle` and `registerSchemesAsPrivileged` serve the page the app's own URL schemes      |
+| `autoUpdater`                                  | Present and inert                                                                       |
 | `safeStorage`                                  | Not available                                                                           |
 | Chromium-only web APIs                         | Not available: File System Access, Web Serial, WebUSB, Web Bluetooth                    |
 

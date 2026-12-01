@@ -1,4 +1,4 @@
-// Electron parts a phone shell has no place for yet: menus, the tray, global shortcuts, sessions and the like keep their shape and do nothing.
+// Electron parts a phone shell has no place for yet: menus, the tray, global shortcuts and the like keep their shape and do nothing.
 
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -166,39 +166,6 @@ export const globalShortcut = {
   isRegistered: (): boolean => false,
   unregister: (): void => {},
   unregisterAll: (): void => {},
-};
-
-const web_request = { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {}, onHeadersReceived: () => {}, onCompleted: () => {}, onErrorOccurred: () => {} };
-
-const default_session = {
-  webRequest: web_request,
-  protocol: { handle: () => {}, unhandle: () => {}, isProtocolHandled: () => false },
-  setPermissionRequestHandler: () => {},
-  setPermissionCheckHandler: () => {},
-  setDevicePermissionHandler: () => {},
-  setProxy: async () => {},
-  clearCache: async () => {},
-  clearStorageData: async () => {},
-  getUserAgent: () => "X-WebView",
-  setUserAgent: () => {},
-  setSpellCheckerEnabled: () => {},
-  on: () => {},
-};
-
-export const session = {
-  defaultSession: default_session,
-  fromPartition: () => default_session,
-};
-
-export const protocol = {
-  registerSchemesAsPrivileged: (): void => {},
-  handle: (): void => {},
-  unhandle: (): void => {},
-  registerFileProtocol: (): boolean => false,
-  registerStringProtocol: (): boolean => false,
-  registerBufferProtocol: (): boolean => false,
-  interceptFileProtocol: (): boolean => false,
-  isProtocolHandled: (): boolean => false,
 };
 
 export const crashReporter = {
