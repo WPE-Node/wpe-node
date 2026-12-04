@@ -23,6 +23,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (message.type === "quit") process.exit(0);
   if (message.type === "request") {
     const { kind } = message.request;
+    // Test-only kinds: one the host never answers, one it refuses without saying why, and one that prints a stray line first.
+    if (kind === "fake_hang") return;
+    if (kind === "fake_refuse") return send({ type: "response", request_id: message.request_id, ok: false });
+    if (kind === "fake_stray_line") process.stdout.write("not a protocol line\n");
+    if (kind === "fake_exit") process.exit(3);
     if (kind === "open_path" && message.request.path === "/missing") send({ type: "response", request_id: message.request_id, ok: false, error: "No such file" });
     else send({ type: "response", request_id: message.request_id, ok: true, result: answers[kind] ?? null });
   }
