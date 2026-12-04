@@ -126,3 +126,20 @@ export type HostMessage =
 
 // The reply to an ipc_invoke, as the page reads it.
 export type IpcReply = { ok: true; payload: string } | { ok: false; error: string };
+
+// ============================================================================
+// A host shared by many apps
+// ============================================================================
+
+// A host started for one app takes the messages above as they are. A host shared by many apps also takes these lines:
+// attach starts an app's session, with its own windows and website data; each message is wrapped with its app's id.
+export type SharedMainLine =
+  | { attach: { app: string; name: string } }
+  | { detach: string }
+  | { app: string; message: MainMessage };
+
+// What a shared host sends back for an app; an app's session answers attach with its own ready.
+export interface SharedHostLine {
+  app: string;
+  message: HostMessage;
+}

@@ -22,7 +22,15 @@
       "types": "./dist/node/electron.d.ts",
       "default": "./dist/node/electron.js"
     },
-    "./register": "./dist/node/register.js"
+    "./register": "./dist/node/register.js",
+    "./host": {
+      "types": "./dist/node/host_link.d.ts",
+      "default": "./dist/node/host_link.js"
+    },
+    "./runtime": {
+      "types": "./dist/node/runtime.d.ts",
+      "default": "./dist/node/runtime.js"
+    }
   },
   "scripts": {
     "build": "tsc -b && chmod +x dist/node/cli.js",

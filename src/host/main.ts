@@ -1,4 +1,5 @@
-// The window host: a GJS program that draws the app's windows with WebKitGTK and takes its orders from the Node main process over stdin and stdout.
+// The window host: a GJS program that draws apps' windows with WebKitGTK and takes its orders from Node over stdin and stdout.
+// Started for one app it serves that app alone; a desktop that hosts many apps attaches each one as a session of its own.
 
 import Gdk from "gi://Gdk?version=3.0";
 import Gio from "gi://Gio";
@@ -9,7 +10,7 @@ import JavaScriptCore from "gi://JavaScriptCore?version=4.1";
 import Soup from "gi://Soup?version=3.0";
 import WebKit from "gi://WebKit2?version=4.1";
 
-import type { DisplayInfo, HostMessage, HostRequest, MainMessage, SchemeReply, WindowCommand, WindowEvent, WindowSettings } from "../shared/protocol.ts";
+import type { DisplayInfo, HostMessage, HostRequest, MainMessage, SchemeReply, SharedMainLine, WindowCommand, WindowEvent, WindowSettings } from "../shared/protocol.ts";
 
 // ============================================================================
 // Main process link
@@ -18,12 +19,8 @@ import type { DisplayInfo, HostMessage, HostRequest, MainMessage, SchemeReply, W
 const output = new GioUnix.OutputStream({ fd: 1, close_fd: false });
 const encoder = new TextEncoder();
 
-function send(message: HostMessage): void {
-  output.write_all(encoder.encode(`${JSON.stringify(message)}\n`), null);
-}
-
-function send_event(window_id: number, event: WindowEvent): void {
-  send({ type: "window_event", window_id, event });
+function write_line(value: unknown): void {
+  output.write_all(encoder.encode(`${JSON.stringify(value)}\n`), null);
 }
 
 function read_messages(): void {
@@ -43,7 +40,7 @@ function read_messages(): void {
       }
       if (line.trim()) {
         try {
-          handle_message(JSON.parse(line) as MainMessage);
+          handle_line(JSON.parse(line) as MainMessage | SharedMainLine);
         } catch (error) {
           printerr(`x-webview host: ${String(error)}`);
         }
@@ -100,11 +97,11 @@ function read_system_dark(): boolean {
 }
 
 let system_dark = false;
-let theme_source: "system" | "light" | "dark" = "system";
 
-function apply_theme(): void {
+// GTK's dark preference is one for the whole host, so it follows the app whose window was focused last.
+function apply_theme(session: Session): void {
   const settings = Gtk.Settings.get_default();
-  if (settings) settings.gtk_application_prefer_dark_theme = theme_source === "dark" || (theme_source === "system" && system_dark);
+  if (settings) settings.gtk_application_prefer_dark_theme = session.theme_source === "dark" || (session.theme_source === "system" && system_dark);
 }
 
 function follow_system_theme(): void {
@@ -119,8 +116,8 @@ function follow_system_theme(): void {
       const [namespace, key, value] = parameters.recursiveUnpack() as [string, string, unknown];
       if (namespace !== "org.freedesktop.appearance" || key !== "color-scheme") return;
       system_dark = value === 1;
-      apply_theme();
-      send({ type: "system_theme", system_dark });
+      apply_theme(themed_session);
+      for (const session of all_sessions()) session.send({ type: "system_theme", system_dark });
     },
   );
 }
@@ -146,8 +143,85 @@ function settle_font_dpi(): void {
 // Windows
 // ============================================================================
 
+// ============================================================================
+// Sessions
+// ============================================================================
+
+// Everything that belongs to one app: its windows, its calls in flight, its URL schemes and its website data.
+interface Session {
+  // Empty for the app a host was started for; the app's id when it attached to a shared host.
+  id: string;
+  name: string;
+  context: WebKit.WebContext;
+  send(message: HostMessage): void;
+  windows: Map<number, HostWindow>;
+  theme_source: "system" | "light" | "dark";
+  next_call_id: number;
+  pending_replies: Map<number, { reply: WebKit.ScriptMessageReply; context: JavaScriptCore.Context }>;
+  next_decision_id: number;
+  pending_decisions: Map<number, WebKit.PolicyDecision>;
+  registered_schemes: Set<string>;
+  next_scheme_request: number;
+  scheme_requests: Map<number, WebKit.URISchemeRequest>;
+}
+
+function new_session(id: string, name: string, context: WebKit.WebContext, send: (message: HostMessage) => void): Session {
+  return {
+    id, name, context, send,
+    windows: new Map(),
+    theme_source: "system",
+    next_call_id: 1,
+    pending_replies: new Map(),
+    next_decision_id: 1,
+    pending_decisions: new Map(),
+    registered_schemes: new Set(),
+    next_scheme_request: 1,
+    scheme_requests: new Map(),
+  };
+}
+
+// The app the host was started for, speaking the plain protocol on the default WebKit context.
+const own_session = new_session("", GLib.getenv("X_WEBVIEW_APP_NAME") ?? "X-WebView", WebKit.WebContext.get_default(), write_line);
+
+const attached_sessions = new Map<string, Session>();
+let themed_session = own_session;
+
+function all_sessions(): Session[] {
+  return [own_session, ...attached_sessions.values()];
+}
+
+// An attached app keeps its website data where WebKit keeps it for the app run alone, named after its id.
+function attach_session(id: string, name: string): void {
+  if (attached_sessions.has(id)) return;
+  const data_manager = new WebKit.WebsiteDataManager({
+    base_data_directory: GLib.build_filenamev([GLib.get_user_data_dir(), id]),
+    base_cache_directory: GLib.build_filenamev([GLib.get_user_cache_dir(), id]),
+  });
+  const context = new WebKit.WebContext({ website_data_manager: data_manager });
+  const session = new_session(id, name, context, (message) => write_line({ app: id, message }));
+  attached_sessions.set(id, session);
+  session.send({ type: "ready", displays: list_displays(), system_dark });
+}
+
+function detach_session(id: string): void {
+  const session = attached_sessions.get(id);
+  if (!session) return;
+  attached_sessions.delete(id);
+  // A window's destroy handler removes it from the map, which a Map's iteration allows.
+  for (const host_window of session.windows.values()) {
+    host_window.closing = true;
+    host_window.window.destroy();
+  }
+  if (themed_session === session) themed_session = own_session;
+}
+
+// ============================================================================
+// Windows
+// ============================================================================
+
 interface HostWindow {
   id: number;
+  session: Session;
   window: Gtk.Window;
   view: WebKit.WebView;
   shown_ready: boolean;
@@ -156,13 +230,6 @@ interface HostWindow {
   closing: boolean;
 }
 
-const windows = new Map<number, HostWindow>();
-
-let next_call_id = 1;
-const pending_replies = new Map<number, { reply: WebKit.ScriptMessageReply; context: JavaScriptCore.Context }>();
-
-let next_decision_id = 1;
-const pending_decisions = new Map<number, WebKit.PolicyDecision>();
 
 function parse_color(color: string): Gdk.RGBA | null {
   const rgba = new Gdk.RGBA();
@@ -175,23 +242,24 @@ function fits_screen(width: number, height: number): boolean {
 
 function report_state(host_window: HostWindow): void {
   const state = host_window.window.get_window()?.get_state() ?? 0;
-  send_event(host_window.id, {
+  host_window.session.send({ type: "window_event", window_id: host_window.id, event: {
     kind: "state",
     maximized: (state & Gdk.WindowState.MAXIMIZED) !== 0,
     minimized: (state & Gdk.WindowState.ICONIFIED) !== 0,
     fullscreen: (state & Gdk.WindowState.FULLSCREEN) !== 0,
     visible: host_window.window.get_visible(),
-  });
+  } });
 }
 
-function create_window(window_id: number, settings: WindowSettings): void {
+function create_window(session: Session, window_id: number, settings: WindowSettings): void {
+  const send_event = (event: WindowEvent) => session.send({ type: "window_event", window_id, event });
   const content_manager = new WebKit.UserContentManager();
   content_manager.register_script_message_handler_with_reply("x_webview", null);
   if (settings.preload_source) {
     content_manager.add_script(WebKit.UserScript.new(settings.preload_source, WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, null, null));
   }
 
-  const view = new WebKit.WebView({ user_content_manager: content_manager });
+  const view = new WebKit.WebView({ user_content_manager: content_manager, web_context: session.context });
   const web_settings = view.get_settings();
   web_settings.set_hardware_acceleration_policy(GLib.getenv("X_WEBVIEW_RENDERING") === "software" ? WebKit.HardwareAccelerationPolicy.NEVER : WebKit.HardwareAccelerationPolicy.ALWAYS);
   web_settings.set_allow_file_access_from_file_urls(true);
@@ -217,11 +285,15 @@ function create_window(window_id: number, settings: WindowSettings): void {
   window.add(view);
   view.show();
   // A window the app shows only when ready still needs its surface now, or WebKit lays the page out for a screen of no size.
+  // The surface takes its app id from the program name, so an attached app's window is named for that app.
+  const program_name = GLib.get_prgname() ?? "x-webview";
+  if (session.id) GLib.set_prgname(session.id);
   window.realize();
+  if (session.id) GLib.set_prgname(program_name);
   if (settings.fullscreen) window.fullscreen();
 
-  const host_window: HostWindow = { id: window_id, window, view, shown_ready: false, allow_next_navigation: false, closing: false };
-  windows.set(window_id, host_window);
+  const host_window: HostWindow = { id: window_id, session, window, view, shown_ready: false, allow_next_navigation: false, closing: false };
+  session.windows.set(window_id, host_window);
 
   content_manager.connect("script-message-with-reply-received::x_webview", (_manager, value, reply) => {
     handle_page_message(host_window, value, reply);
@@ -229,39 +301,39 @@ function create_window(window_id: number, settings: WindowSettings): void {
   });
 
   view.connect("load-changed", (_view, load_event) => {
-    if (load_event === WebKit.LoadEvent.COMMITTED) send_event(window_id, { kind: "url", url: view.get_uri() ?? "" });
+    if (load_event === WebKit.LoadEvent.COMMITTED) send_event({ kind: "url", url: view.get_uri() ?? "" });
     if (load_event !== WebKit.LoadEvent.FINISHED) return;
-    send_event(window_id, { kind: "did_finish_load", url: view.get_uri() ?? "" });
+    send_event({ kind: "did_finish_load", url: view.get_uri() ?? "" });
     if (!host_window.shown_ready) {
       host_window.shown_ready = true;
-      send_event(window_id, { kind: "ready_to_show" });
+      send_event({ kind: "ready_to_show" });
     }
   });
   view.connect("load-failed", (_view, _load_event, failing_uri, error) => {
-    send_event(window_id, { kind: "did_fail_load", url: failing_uri, error: error.message });
+    send_event({ kind: "did_fail_load", url: failing_uri, error: error.message });
     if (!host_window.shown_ready) {
       host_window.shown_ready = true;
-      send_event(window_id, { kind: "ready_to_show" });
+      send_event({ kind: "ready_to_show" });
     }
     return false;
   });
-  view.connect("notify::title", () => send_event(window_id, { kind: "title", title: view.get_title() ?? "" }));
-  view.connect("web-process-terminated", (_view, reason) => send_event(window_id, { kind: "render_process_gone", reason: reason === WebKit.WebProcessTerminationReason.CRASHED ? "crashed" : "killed" }));
+  view.connect("notify::title", () => send_event({ kind: "title", title: view.get_title() ?? "" }));
+  view.connect("web-process-terminated", (_view, reason) => send_event({ kind: "render_process_gone", reason: reason === WebKit.WebProcessTerminationReason.CRASHED ? "crashed" : "killed" }));
   view.connect("decide-policy", (_view, decision, decision_type) => decide_policy(host_window, decision, decision_type));
 
   window.connect("delete-event", () => {
     if (host_window.closing) return false;
-    send_event(window_id, { kind: "close_requested" });
+    send_event({ kind: "close_requested" });
     return true;
   });
   window.connect("destroy", () => {
-    windows.delete(window_id);
-    send_event(window_id, { kind: "closed" });
+    session.windows.delete(window_id);
+    send_event({ kind: "closed" });
   });
   window.connect("configure-event", () => {
     const [x, y] = window.get_position();
     const [width, height] = window.get_size();
-    send_event(window_id, { kind: "bounds", bounds: { x, y, width, height } });
+    send_event({ kind: "bounds", bounds: { x, y, width, height } });
     return false;
   });
   window.connect("window-state-event", () => {
@@ -269,11 +341,15 @@ function create_window(window_id: number, settings: WindowSettings): void {
     return false;
   });
   window.connect("focus-in-event", () => {
-    send_event(window_id, { kind: "focus", focused: true });
+    if (themed_session !== session) {
+      themed_session = session;
+      apply_theme(session);
+    }
+    send_event({ kind: "focus", focused: true });
     return false;
   });
   window.connect("focus-out-event", () => {
-    send_event(window_id, { kind: "focus", focused: false });
+    send_event({ kind: "focus", focused: false });
     return false;
   });
 }
@@ -288,9 +364,9 @@ function decide_policy(host_window: HostWindow, decision: WebKit.PolicyDecision,
   const url = action.get_request().get_uri();
 
   if (decision_type === WebKit.PolicyDecisionType.NEW_WINDOW_ACTION) {
-    const decision_id = next_decision_id++;
-    pending_decisions.set(decision_id, decision);
-    send({ type: "open_window", window_id: host_window.id, decision_id, url });
+    const decision_id = host_window.session.next_decision_id++;
+    host_window.session.pending_decisions.set(decision_id, decision);
+    host_window.session.send({ type: "open_window", window_id: host_window.id, decision_id, url });
     return true;
   }
 
@@ -299,16 +375,16 @@ function decide_policy(host_window: HostWindow, decision: WebKit.PolicyDecision,
   host_window.allow_next_navigation = false;
   if (is_own_load || navigation_type === WebKit.NavigationType.RELOAD || navigation_type === WebKit.NavigationType.BACK_FORWARD) return false;
 
-  const decision_id = next_decision_id++;
-  pending_decisions.set(decision_id, decision);
-  send({ type: "will_navigate", window_id: host_window.id, decision_id, url });
+  const decision_id = host_window.session.next_decision_id++;
+  host_window.session.pending_decisions.set(decision_id, decision);
+  host_window.session.send({ type: "will_navigate", window_id: host_window.id, decision_id, url });
   return true;
 }
 
 // The main process opens any new window itself, so it always answers a new window's decision with a refusal.
-function settle_decision(decision_id: number, allow: boolean): void {
-  const decision = pending_decisions.get(decision_id);
-  pending_decisions.delete(decision_id);
+function settle_decision(session: Session, decision_id: number, allow: boolean): void {
+  const decision = session.pending_decisions.get(decision_id);
+  session.pending_decisions.delete(decision_id);
   if (!decision) return;
   if (allow) decision.use();
   else decision.ignore();
@@ -328,21 +404,22 @@ function handle_page_message(host_window: HostWindow, value: JavaScriptCore.Valu
     return;
   }
   const url = host_window.view.get_uri() ?? "";
+  const session = host_window.session;
 
   if (message.kind === "send") {
-    send({ type: "ipc_send", window_id: host_window.id, channel: message.channel, payload: message.payload, url });
+    session.send({ type: "ipc_send", window_id: host_window.id, channel: message.channel, payload: message.payload, url });
     reply.return_value(JavaScriptCore.Value.new_null(context));
     return;
   }
 
-  const call_id = next_call_id++;
-  pending_replies.set(call_id, { reply, context });
-  send({ type: "ipc_invoke", window_id: host_window.id, call_id, channel: message.channel, payload: message.payload, url });
+  const call_id = session.next_call_id++;
+  session.pending_replies.set(call_id, { reply, context });
+  session.send({ type: "ipc_invoke", window_id: host_window.id, call_id, channel: message.channel, payload: message.payload, url });
 }
 
-function answer_page(call_id: number, reply_text: string): void {
-  const pending = pending_replies.get(call_id);
-  pending_replies.delete(call_id);
+function answer_page(session: Session, call_id: number, reply_text: string): void {
+  const pending = session.pending_replies.get(call_id);
+  session.pending_replies.delete(call_id);
   pending?.reply.return_value(JavaScriptCore.Value.new_string(pending.context, reply_text));
 }
 
@@ -472,8 +549,8 @@ function run_window_command(host_window: HostWindow, command: WindowCommand): vo
 // Requests
 // ============================================================================
 
-function parent_of(window_id: number | null): Gtk.Window | null {
-  return window_id === null ? null : (windows.get(window_id)?.window ?? null);
+function parent_of(session: Session, window_id: number | null): Gtk.Window | null {
+  return window_id === null ? null : (session.windows.get(window_id)?.window ?? null);
 }
 
 function add_filters(chooser: Gtk.FileChooserNative, filters: { name: string; extensions: string[] }[]): void {
@@ -503,10 +580,10 @@ const message_types: Record<string, Gtk.MessageType> = {
   question: Gtk.MessageType.QUESTION,
 };
 
-function run_message_box(request: Extract<HostRequest, { kind: "message_box" }>): Promise<number> {
+function run_message_box(session: Session, request: Extract<HostRequest, { kind: "message_box" }>): Promise<number> {
   return new Promise((resolve) => {
     const dialog = new Gtk.MessageDialog({
-      transient_for: parent_of(request.window_id),
+      transient_for: parent_of(session, request.window_id),
       modal: true,
       message_type: message_types[request.type] ?? Gtk.MessageType.OTHER,
       buttons: Gtk.ButtonsType.NONE,
@@ -537,15 +614,15 @@ function call_session_bus(name: string, path: string, interface_name: string, me
   });
 }
 
-async function answer_request(request: HostRequest): Promise<unknown> {
+async function answer_request(session: Session, request: HostRequest): Promise<unknown> {
   switch (request.kind) {
     case "execute_javascript": {
-      const host_window = windows.get(request.window_id);
+      const host_window = session.windows.get(request.window_id);
       if (!host_window) throw new Error("The window is gone.");
       return JSON.parse(await run_javascript(host_window.view, request.code)) as unknown;
     }
     case "save_dialog": {
-      const chooser = Gtk.FileChooserNative.new(request.title ?? "Save", parent_of(request.window_id), Gtk.FileChooserAction.SAVE, null, null);
+      const chooser = Gtk.FileChooserNative.new(request.title ?? "Save", parent_of(session, request.window_id), Gtk.FileChooserAction.SAVE, null, null);
       chooser.set_do_overwrite_confirmation(true);
       if (request.default_path) {
         const default_file = Gio.File.new_for_path(request.default_path);
@@ -559,14 +636,14 @@ async function answer_request(request: HostRequest): Promise<unknown> {
     }
     case "open_dialog": {
       const action = request.directory ? Gtk.FileChooserAction.SELECT_FOLDER : Gtk.FileChooserAction.OPEN;
-      const chooser = Gtk.FileChooserNative.new(request.title ?? "Open", parent_of(request.window_id), action, null, null);
+      const chooser = Gtk.FileChooserNative.new(request.title ?? "Open", parent_of(session, request.window_id), action, null, null);
       chooser.set_select_multiple(request.multiple);
       if (request.default_path) chooser.set_current_folder(request.default_path);
       add_filters(chooser, request.filters);
       return await run_chooser(chooser);
     }
     case "message_box":
-      return await run_message_box(request);
+      return await run_message_box(session, request);
     case "open_external":
       Gio.AppInfo.launch_default_for_uri(request.url, null);
       return null;
@@ -592,7 +669,7 @@ async function answer_request(request: HostRequest): Promise<unknown> {
         "/org/freedesktop/Notifications",
         "org.freedesktop.Notifications",
         "Notify",
-        new GLib.Variant("(susssasa{sv}i)", [GLib.get_application_name() ?? "", 0, request.icon ?? "", request.title, request.body, [], {}, -1]),
+        new GLib.Variant("(susssasa{sv}i)", [session.name, 0, request.icon ?? "", request.title, request.body, [], {}, -1]),
       );
     case "read_clipboard":
       return await new Promise<string>((resolve) => Gtk.Clipboard.get(Gdk.atom_intern("CLIPBOARD", false)).request_text((_clipboard, text) => resolve(text ?? "")));
@@ -606,9 +683,6 @@ async function answer_request(request: HostRequest): Promise<unknown> {
 // The app's own URL schemes
 // ============================================================================
 
-const registered_schemes = new Set<string>();
-const scheme_requests = new Map<number, WebKit.URISchemeRequest>();
-let next_scheme_request = 1;
 
 function read_request_headers(request: WebKit.URISchemeRequest): [string, string][] {
   const headers: [string, string][] = [];
@@ -621,20 +695,20 @@ function read_request_headers(request: WebKit.URISchemeRequest): [string, string
 }
 
 // Each request in the scheme goes to the main process, whose protocol.handle handler answers it.
-function register_scheme(scheme: string, secure: boolean, cors: boolean): void {
-  const context = WebKit.WebContext.get_default();
-  if (!registered_schemes.has(scheme)) {
-    registered_schemes.add(scheme);
+function register_scheme(session: Session, scheme: string, secure: boolean, cors: boolean): void {
+  const context = session.context;
+  if (!session.registered_schemes.has(scheme)) {
+    session.registered_schemes.add(scheme);
     context.register_uri_scheme(scheme, (request) => {
-      const request_id = next_scheme_request++;
-      scheme_requests.set(request_id, request);
+      const request_id = session.next_scheme_request++;
+      session.scheme_requests.set(request_id, request);
       let method = "GET";
       try {
         method = request.get_http_method() || "GET";
       } catch {
         // As with the headers, older WebKitGTK knows only GET here.
       }
-      send({ type: "scheme_request", request_id, url: request.get_uri(), method, headers: read_request_headers(request) });
+      session.send({ type: "scheme_request", request_id, url: request.get_uri(), method, headers: read_request_headers(request) });
     });
   }
   const security = context.get_security_manager();
@@ -642,9 +716,9 @@ function register_scheme(scheme: string, secure: boolean, cors: boolean): void {
   if (cors) security.register_uri_scheme_as_cors_enabled(scheme);
 }
 
-function answer_scheme_request(request_id: number, reply: SchemeReply): void {
-  const request = scheme_requests.get(request_id);
-  scheme_requests.delete(request_id);
+function answer_scheme_request(session: Session, request_id: number, reply: SchemeReply): void {
+  const request = session.scheme_requests.get(request_id);
+  session.scheme_requests.delete(request_id);
   if (!request) return;
   if (!reply.ok) {
     request.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), Gio.IOErrorEnum.FAILED, reply.error));
@@ -666,40 +740,53 @@ function answer_scheme_request(request_id: number, reply: SchemeReply): void {
 // Messages
 // ============================================================================
 
-function handle_message(message: MainMessage): void {
+function handle_line(line: MainMessage | SharedMainLine): void {
+  if ("attach" in line) return attach_session(line.attach.app, line.attach.name);
+  if ("detach" in line) return detach_session(line.detach);
+  if ("app" in line) {
+    const session = attached_sessions.get(line.app);
+    if (session) handle_message(session, line.message);
+    return;
+  }
+  handle_message(own_session, line);
+}
+
+function handle_message(session: Session, message: MainMessage): void {
   switch (message.type) {
     case "create_window":
-      create_window(message.window_id, message.settings);
+      create_window(session, message.window_id, message.settings);
       return;
     case "window": {
-      const host_window = windows.get(message.window_id);
+      const host_window = session.windows.get(message.window_id);
       if (host_window) run_window_command(host_window, message.command);
       return;
     }
     case "request":
-      answer_request(message.request).then(
-        (result) => send({ type: "response", request_id: message.request_id, ok: true, result }),
-        (error: unknown) => send({ type: "response", request_id: message.request_id, ok: false, error: error instanceof Error ? error.message : String(error) }),
+      answer_request(session, message.request).then(
+        (result) => session.send({ type: "response", request_id: message.request_id, ok: true, result }),
+        (error: unknown) => session.send({ type: "response", request_id: message.request_id, ok: false, error: error instanceof Error ? error.message : String(error) }),
       );
       return;
     case "ipc_reply":
-      answer_page(message.call_id, message.reply);
+      answer_page(session, message.call_id, message.reply);
       return;
     case "decide":
-      settle_decision(message.decision_id, message.allow);
+      settle_decision(session, message.decision_id, message.allow);
       return;
     case "register_scheme":
-      register_scheme(message.scheme, message.secure, message.cors);
+      register_scheme(session, message.scheme, message.secure, message.cors);
       return;
     case "scheme_reply":
-      answer_scheme_request(message.request_id, message.reply);
+      answer_scheme_request(session, message.request_id, message.reply);
       return;
     case "set_theme":
-      theme_source = message.source;
-      apply_theme();
+      session.theme_source = message.source;
+      if (themed_session === session) apply_theme(session);
       return;
     case "quit":
-      for (const host_window of windows.values()) host_window.closing = true;
+      // An attached app quitting leaves the host to the others.
+      if (session.id) return detach_session(session.id);
+      for (const host_window of session.windows.values()) host_window.closing = true;
       Gtk.main_quit();
       return;
   }
@@ -715,13 +802,16 @@ GLib.set_prgname(GLib.getenv("X_WEBVIEW_APP_ID") ?? "x-webview");
 
 settle_font_dpi();
 system_dark = read_system_dark();
-apply_theme();
+apply_theme(own_session);
 follow_system_theme();
 
 const display = Gdk.Display.get_default();
-display?.connect("monitor-added", () => send({ type: "displays", displays: list_displays() }));
-display?.connect("monitor-removed", () => send({ type: "displays", displays: list_displays() }));
+const report_displays = () => {
+  for (const session of all_sessions()) session.send({ type: "displays", displays: list_displays() });
+};
+display?.connect("monitor-added", report_displays);
+display?.connect("monitor-removed", report_displays);
 
 read_messages();
-send({ type: "ready", displays: list_displays(), system_dark });
+own_session.send({ type: "ready", displays: list_displays(), system_dark });
 Gtk.main();

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Stands in for the GJS window host in tests: answers the protocol from Node and logs every message it gets to FAKE_HOST_LOG.
+// Like the real host it also serves many apps, each attached as a session whose messages are wrapped with its id.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const log_file = process.env.FAKE_HOST_LOG;
-const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const write = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const display = { id: 1, bounds: { x: 0, y: 0, width: 720, height: 1440 }, work_area: { x: 0, y: 0, width: 720, height: 1400 }, scale_factor: 2, is_primary: true };
 
 const answers = {
@@ -15,12 +16,20 @@ const answers = {
   read_clipboard: "copied",
 };
 
-send({ type: "ready", displays: [display], system_dark: true });
+write({ type: "ready", displays: [display], system_dark: true });
 
 createInterface({ input: process.stdin }).on("line", (line) => {
-  const message = JSON.parse(line);
+  const parsed = JSON.parse(line);
   if (log_file) appendFileSync(log_file, `${line}\n`);
-  if (message.type === "quit") process.exit(0);
+  if (parsed.attach) return write({ app: parsed.attach.app, message: { type: "ready", displays: [display], system_dark: true } });
+  if (parsed.detach) return;
+  if (parsed.app) return answer(parsed.message, (message) => write({ app: parsed.app, message }), true);
+  answer(parsed, write, false);
+});
+
+function answer(message, send, is_attached) {
+  // An attached app quitting only leaves; the host keeps serving the others.
+  if (message.type === "quit") return is_attached ? undefined : process.exit(0);
   if (message.type === "request") {
     const { kind } = message.request;
     // Test-only kinds: one the host never answers, one it refuses without saying why, and one that prints a stray line first.
@@ -41,4 +50,4 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     else send({ type: "window_event", window_id, event: { kind: "did_finish_load", url: message.command.url } });
     send({ type: "window_event", window_id, event: { kind: "ready_to_show" } });
   }
-});
+}
