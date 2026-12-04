@@ -12,7 +12,12 @@ app.whenReady().then(() => {
   window.webContents.on("did-finish-load", () => window.webContents.send("sample:hello", { greeting: "hi", when: new Date(0) }));
   ipcMain.on("sample:done", async (_event, report) => {
     const title = await window.webContents.executeJavaScript("document.title");
-    console.log(JSON.stringify({ report, title, app: { name: app.getName(), version: app.getVersion(), electron: process.versions.electron } }));
+    const scripts = {
+      statements: await window.webContents.executeJavaScript("const doubled = 2 * 3; doubled"),
+      promise: await window.webContents.executeJavaScript("Promise.resolve(7)"),
+      failure: await window.webContents.executeJavaScript("missing_name").then(() => "no error", (error) => String(error).includes("missing_name")),
+    };
+    console.log(JSON.stringify({ report, title, scripts, app: { name: app.getName(), version: app.getVersion(), electron: process.versions.electron } }));
     app.quit();
   });
   void window.loadFile("page.html");

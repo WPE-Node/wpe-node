@@ -350,11 +350,14 @@ function answer_page(call_id: number, reply_text: string): void {
 // Window commands
 // ============================================================================
 
-// The code's value in the page's own scope, awaited first when it is a promise, as Electron's executeJavaScript gives it.
-function run_javascript(view: WebKit.WebView, code: string): Promise<string> {
-  const code_argument = new GLib.Variant("a{sv}", { code: new GLib.Variant("s", code) });
+// Script run from here is not the page's eval, so a page whose CSP forbids unsafe-eval, as every X-app's does, still runs it.
+
+// Calls a function body in the page with named arguments, awaiting a promise it returns, and gives its value as JSON.
+function call_in_page(view: WebKit.WebView, body: string, args: Record<string, string>): Promise<string> {
+  const variants: Record<string, GLib.Variant> = {};
+  for (const [name, value] of Object.entries(args)) variants[name] = new GLib.Variant("s", value);
   return new Promise((resolve, reject) => {
-    view.call_async_javascript_function("return (0, eval)(code);", -1, code_argument, null, null, null, (_source, result) => {
+    view.call_async_javascript_function(body, -1, new GLib.Variant("a{sv}", variants), null, null, null, (_source, result) => {
       try {
         const value = view.call_async_javascript_function_finish(result);
         resolve(value.is_undefined() ? "null" : (value.to_json(0) ?? "null"));
@@ -363,6 +366,36 @@ function run_javascript(view: WebKit.WebView, code: string): Promise<string> {
       }
     });
   });
+}
+
+// Runs a script in the page and gives its completion value as JSON.
+function evaluate_in_page(view: WebKit.WebView, code: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    view.evaluate_javascript(code, -1, null, null, null, (_source, result) => {
+      try {
+        const value = view.evaluate_javascript_finish(result);
+        resolve(value.is_undefined() ? "null" : (value.to_json(0) ?? "null"));
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  });
+}
+
+// The code's value in the page's own scope, awaited first when it is a promise, as Electron's executeJavaScript gives it.
+// Code that is an expression is awaited; code that is not one fails to compile, so it has not run, and runs as a script.
+async function run_javascript(view: WebKit.WebView, code: string): Promise<string> {
+  try {
+    return await call_in_page(view, `return await (\n${code}\n);`, {});
+  } catch (error) {
+    if (!String(error).includes("SyntaxError")) throw error;
+    return evaluate_in_page(view, code);
+  }
+}
+
+// Hands a message from the main process to the page's ipcRenderer listeners.
+function deliver_to_page(view: WebKit.WebView, channel: string, payload: string): Promise<string> {
+  return call_in_page(view, "globalThis.__x_webview_receive?.(channel, payload);", { channel, payload });
 }
 
 function run_window_command(host_window: HostWindow, command: WindowCommand): void {
@@ -430,7 +463,7 @@ function run_window_command(host_window: HostWindow, command: WindowCommand): vo
       view.get_inspector().show();
       return;
     case "send":
-      run_javascript(view, `globalThis.__x_webview_receive?.(${JSON.stringify(command.channel)}, ${JSON.stringify(command.payload)})`).catch((error: unknown) => printerr(`x-webview host: ${String(error)}`));
+      deliver_to_page(view, command.channel, command.payload).catch((error: unknown) => printerr(`x-webview host: ${String(error)}`));
       return;
   }
 }
