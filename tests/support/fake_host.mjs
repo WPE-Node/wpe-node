@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stands in for the GJS window host in tests: answers the protocol from Node and logs every message it gets to FAKE_HOST_LOG.
 // Like the real host it also serves many apps, each attached as a session whose messages are wrapped with its id.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, closeSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const log_file = process.env.FAKE_HOST_LOG;
@@ -32,11 +32,18 @@ function answer(message, send, is_attached) {
   if (message.type === "quit") return is_attached ? undefined : process.exit(0);
   if (message.type === "request") {
     const { kind } = message.request;
-    // Test-only kinds: one the host never answers, one it refuses without saying why, and one that prints a stray line first.
+    // Test-only kinds: one the host never answers, one it refuses without saying why, one that prints a stray line first,
+    // and ones that end the host.
     if (kind === "fake_hang") return;
     if (kind === "fake_refuse") return send({ type: "response", request_id: message.request_id, ok: false });
     if (kind === "fake_stray_line") process.stdout.write("not a protocol line\n");
     if (kind === "fake_exit") process.exit(3);
+    // Stops reading before it exits, as a host that is going down does, so writes to it fail for a while first.
+    if (kind === "fake_close_input") {
+      closeSync(0);
+      setTimeout(() => process.exit(4), 300);
+      return;
+    }
     if (kind === "open_path" && message.request.path === "/missing") send({ type: "response", request_id: message.request_id, ok: false, error: "No such file" });
     else send({ type: "response", request_id: message.request_id, ok: true, result: answers[kind] ?? null });
   }

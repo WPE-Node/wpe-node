@@ -150,6 +150,8 @@ function start_host_process(options: SpawnHostOptions): ChildProcessWithoutNullS
   const host_script = options.host_script ?? fileURLToPath(new URL("../host/main.js", import.meta.url));
   const child = spawn(options.gjs, ["-m", host_script], { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
   child.stderr.pipe(process.stderr);
+  // A host going down stops reading before it exits, so a write in between fails; its exit is what reports the loss.
+  child.stdin.on("error", () => undefined);
   return child;
 }
 
