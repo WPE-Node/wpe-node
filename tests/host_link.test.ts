@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
-import { host_environment, HostLink, rendering_mode } from "../src/node/host_link.ts";
+import { host_environment, rendering_mode, spawn_host } from "../src/node/host_link.ts";
 import type { HostMessage, HostRequest, MainMessage } from "../src/shared/protocol.ts";
 
 const fake_host = fileURLToPath(new URL("./support/fake_host.mjs", import.meta.url));
@@ -41,7 +41,7 @@ describe("rendering", () => {
 
 describe("HostLink", () => {
   it("waits for the host, answers requests and passes the failure's words on", async () => {
-    const link = new HostLink({ gjs: fake_host, environment: process.env });
+    const link = spawn_host({ gjs: fake_host, environment: process.env });
 
     const ready = await link.ready;
     const answer = await link.request<number>({ kind: "message_box", window_id: null, type: "info", message: "Hi", buttons: [], default_id: 0 });
@@ -54,7 +54,7 @@ describe("HostLink", () => {
   });
 
   it("passes on the host's other messages", async () => {
-    const link = new HostLink({ gjs: fake_host, environment: process.env });
+    const link = spawn_host({ gjs: fake_host, environment: process.env });
     const messages: HostMessage[] = [];
     link.on("message", (message: HostMessage) => messages.push(message));
 
@@ -67,7 +67,7 @@ describe("HostLink", () => {
   });
 
   it("refuses with a plain reason when the host gives none", async () => {
-    const link = new HostLink({ gjs: fake_host, environment: process.env });
+    const link = spawn_host({ gjs: fake_host, environment: process.env });
 
     await expect(link.request(fake_request("fake_refuse"))).rejects.toThrow("The window host refused the request.");
     link.stop();
@@ -76,7 +76,7 @@ describe("HostLink", () => {
   it("passes lines that are not protocol messages on to its own output", async () => {
     const written: string[] = [];
     const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk) => (written.push(String(chunk)), true));
-    const link = new HostLink({ gjs: fake_host, environment: process.env });
+    const link = spawn_host({ gjs: fake_host, environment: process.env });
 
     await link.request(fake_request("fake_stray_line"));
     write.mockRestore();
@@ -86,7 +86,7 @@ describe("HostLink", () => {
   });
 
   it("fails waiting requests and tells its listeners when the host stops", async () => {
-    const link = new HostLink({ gjs: fake_host, environment: process.env });
+    const link = spawn_host({ gjs: fake_host, environment: process.env });
     const exit = new Promise<unknown[]>((resolve) => link.once("exit", (...details: unknown[]) => resolve(details)));
 
     await link.ready;
@@ -98,7 +98,7 @@ describe("HostLink", () => {
   });
 
   it("ignores messages sent after it stopped", async () => {
-    const link = new HostLink({ gjs: fake_host, environment: process.env });
+    const link = spawn_host({ gjs: fake_host, environment: process.env });
 
     await link.ready;
     link.stop();
@@ -107,7 +107,7 @@ describe("HostLink", () => {
   });
 
   it("explains a host that stops before it is ready", async () => {
-    const link = new HostLink({ gjs: process.execPath, environment: process.env });
+    const link = spawn_host({ gjs: process.execPath, environment: process.env });
 
     await expect(link.ready).rejects.toThrow("stopped before it was ready");
   });

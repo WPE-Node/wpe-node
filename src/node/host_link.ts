@@ -1,6 +1,6 @@
-// The main process's line to the GJS window host: starts it, sends it orders and hands its messages on.
+// The main process's line to a window host: the protocol over any connection, and starting a host of the app's own.
 
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -34,47 +34,61 @@ export function host_environment(base: NodeJS.ProcessEnv, mode: RenderingMode, a
 // Link
 // ============================================================================
 
-export interface HostLinkOptions {
-  gjs: string;
-  environment: NodeJS.ProcessEnv;
-  host_script?: string;
-}
-
 export interface ReadyInfo {
   displays: DisplayInfo[];
   system_dark: boolean;
 }
 
-export class HostLink extends EventEmitter {
+// What the electron module needs from a window host, whichever backend provides it.
+export interface HostLink {
   readonly ready: Promise<ReadyInfo>;
-  #child: ChildProcessWithoutNullStreams;
+  send(message: MainMessage): void;
+  request<Result>(request: HostRequest): Promise<Result>;
+  stop(): void;
+  on(event: "message", listener: (message: HostMessage) => void): this;
+  on(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+  once(event: "message", listener: (message: HostMessage) => void): this;
+  once(event: "exit", listener: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+}
+
+// One window host's two directions: lines to it, lines from it, and its end.
+export interface HostConnection {
+  write(line: string): void;
+  end(): void;
+  on_line(listener: (line: string) => void): void;
+  on_close(listener: (code: number | null, signal: NodeJS.Signals | null) => void): void;
+  on_error(listener: (error: Error) => void): void;
+}
+
+// The protocol in JSON lines over a connection: waits for the host to be ready, pairs requests with responses and hands every other message on.
+export class ProtocolHostLink extends EventEmitter implements HostLink {
+  readonly ready: Promise<ReadyInfo>;
+  #connection: HostConnection;
   #next_request_id = 1;
   #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   #is_ready = false;
 
-  constructor(options: HostLinkOptions) {
+  // describe_early_stop words the failure when the host stops before it is ready.
+  constructor(connection: HostConnection, describe_early_stop: (code: number | null) => string) {
     super();
-    const host_script = options.host_script ?? fileURLToPath(new URL("../host/main.js", import.meta.url));
-    this.#child = spawn(options.gjs, ["-m", host_script], { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
-    this.#child.stderr.pipe(process.stderr);
-
+    this.#connection = connection;
     this.ready = new Promise((resolve, reject) => {
       this.once("host_ready", resolve);
-      this.#child.once("error", reject);
-      this.#child.once("exit", (code) => {
-        if (!this.#is_ready) reject(new Error(`The window host stopped before it was ready (exit code ${code}); is gjs with GTK 3 and WebKitGTK 4.1 installed?`));
+      connection.on_error(reject);
+      connection.on_close((code) => {
+        if (!this.#is_ready) reject(new Error(describe_early_stop(code)));
       });
     });
     // A start that fails is reported to whoever awaits ready, not as an unhandled rejection.
     this.ready.catch(() => undefined);
 
-    this.#child.once("exit", (code, signal) => {
+    connection.on_close((code, signal) => {
       for (const pending of this.#pending.values()) pending.reject(new Error("The window host stopped."));
       this.#pending.clear();
       this.emit("exit", code, signal);
     });
 
-    createInterface({ input: this.#child.stdout }).on("line", (line) => {
+    connection.on_line((line) => {
       if (!line.trim()) return;
       let message: HostMessage;
       try {
@@ -105,7 +119,7 @@ export class HostLink extends EventEmitter {
   }
 
   send(message: MainMessage): void {
-    if (this.#child.stdin.writable) this.#child.stdin.write(`${JSON.stringify(message)}\n`);
+    this.#connection.write(`${JSON.stringify(message)}\n`);
   }
 
   async request<Result>(request: HostRequest): Promise<Result> {
@@ -118,6 +132,31 @@ export class HostLink extends EventEmitter {
 
   stop(): void {
     this.send({ type: "quit" });
-    this.#child.stdin.end();
+    this.#connection.end();
   }
+}
+
+// ============================================================================
+// A host of the app's own
+// ============================================================================
+
+export interface SpawnHostOptions {
+  gjs: string;
+  environment: NodeJS.ProcessEnv;
+  host_script?: string;
+}
+
+// Starts a GJS window host for this app alone and links to it over its standard input and output.
+export function spawn_host(options: SpawnHostOptions): HostLink {
+  const host_script = options.host_script ?? fileURLToPath(new URL("../host/main.js", import.meta.url));
+  const child = spawn(options.gjs, ["-m", host_script], { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
+  child.stderr.pipe(process.stderr);
+  const connection: HostConnection = {
+    write: (line) => void (child.stdin.writable && child.stdin.write(line)),
+    end: () => void child.stdin.end(),
+    on_line: (listener) => void createInterface({ input: child.stdout }).on("line", listener),
+    on_close: (listener) => void child.once("exit", listener),
+    on_error: (listener) => void child.once("error", listener),
+  };
+  return new ProtocolHostLink(connection, (code) => `The window host stopped before it was ready (exit code ${code}); is gjs with GTK 3 and WebKitGTK 4.1 installed?`);
 }

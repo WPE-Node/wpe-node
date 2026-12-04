@@ -1,11 +1,11 @@
-// What the electron module's parts share: the app's identity, the window host once started, and what the host last reported.
+// What the electron module's parts share: the app's identity, its backend, the window host once started, and what the host last reported.
 
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { DisplayInfo, HostMessage, MainMessage } from "../shared/protocol.ts";
-import { host_environment, HostLink, rendering_mode, type RenderingMode } from "./host_link.ts";
+import { host_environment, rendering_mode, spawn_host, type HostLink, type RenderingMode } from "./host_link.ts";
 
 // ============================================================================
 // App identity
@@ -29,11 +29,35 @@ export function read_app_info(app_path: string): AppInfo {
 export const app_info = read_app_info(process.env.X_WEBVIEW_APP_PATH ?? process.cwd());
 
 // ============================================================================
+// Backend
+// ============================================================================
+
+// What runs the app: where its window host comes from and how the app ends. An app is built once and runs on any backend.
+export interface Backend {
+  start_host(app: AppInfo, rendering: RenderingMode): HostLink;
+  exit(code: number): void;
+}
+
+// The app runs alone: it starts a window host of its own, and quitting ends its process.
+export const standalone_backend: Backend = {
+  start_host: (app, rendering) => spawn_host({ gjs: process.env.X_WEBVIEW_GJS ?? "gjs", environment: host_environment(process.env, rendering, app.name) }),
+  exit: (code) => void process.exit(code),
+};
+
+let backend: Backend = standalone_backend;
+
+// Chooses the backend; a desktop that hosts many apps calls this before the app's main code runs.
+export function use_backend(chosen: Backend): void {
+  if (link) throw new Error("The backend must be chosen before the window host starts.");
+  backend = chosen;
+}
+
+// ============================================================================
 // Ending the process
 // ============================================================================
 
-// How quitting ends the process; tests swap it so a quit does not end the test run.
-export const process_control = { exit: (code: number): void => void process.exit(code) };
+// How quitting ends the app; tests swap it so a quit does not end the test run.
+export const process_control = { exit: (code: number): void => backend.exit(code) };
 
 // ============================================================================
 // Startup timing
@@ -77,10 +101,7 @@ export function has_host(): boolean {
 export function host(): HostLink {
   if (link) return link;
   mark("starting the window host");
-  link = new HostLink({
-    gjs: process.env.X_WEBVIEW_GJS ?? "gjs",
-    environment: host_environment(process.env, host_state.rendering, app_info.name),
-  });
+  link = backend.start_host(app_info, host_state.rendering);
   link.ready.then(
     (ready) => {
       mark("window host ready");
