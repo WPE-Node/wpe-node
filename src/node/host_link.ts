@@ -226,6 +226,11 @@ export class SharedHost {
 
   // Attaches an app by its id, which also names where WebKit keeps its website data, and links to its session.
   link(app_id: string, name: string): HostLink {
+    return new ProtocolHostLink(this.connect(app_id, name), (code) => `The shared window host stopped before ${name} was ready (exit code ${code}).`);
+  }
+
+  // Attaches an app and gives the bare connection to its session, for a link made elsewhere, such as in the app's own worker.
+  connect(app_id: string, name: string): HostConnection {
     if (this.#apps.has(app_id)) throw new Error(`${app_id} is already attached to this window host.`);
     const app: AttachedApp = { line_listeners: [], close_listeners: [], closed: false };
     this.#apps.set(app_id, app);
@@ -241,14 +246,13 @@ export class SharedHost {
       on_close: (listener) => void app.close_listeners.push(listener),
       on_error: () => undefined,
     };
-    const link = new ProtocolHostLink(connection, (code) => `The shared window host stopped before ${name} was ready (exit code ${code}).`);
     if (this.#exit) {
       const { code, signal } = this.#exit;
       queueMicrotask(() => close_app(app, code, signal));
     } else {
       this.#write({ attach: { app: app_id, name } });
     }
-    return link;
+    return connection;
   }
 
   // Ends the host and every app's windows with it.

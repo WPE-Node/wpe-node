@@ -39,7 +39,7 @@ async function run_as_node(arguments_given: string[]): Promise<void> {
 }
 
 // A packaged app's launcher names its app in X_WEBVIEW_PACKAGED_APP and passes only the app's own arguments, as a packaged Electron app's binary does.
-async function run_app(arguments_given: string[]): Promise<void> {
+export async function run_app(arguments_given: string[]): Promise<void> {
   const packaged_app = process.env.X_WEBVIEW_PACKAGED_APP;
   const [target = ".", ...rest] = packaged_app ? [packaged_app, ...arguments_given] : arguments_given;
   const entry = find_app(target);
