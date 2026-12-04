@@ -107,6 +107,23 @@ describe("SharedHost", () => {
     await expect(shared.link("x-budget", "X-Budget").ready).rejects.toThrow("stopped before X-Budget was ready");
   });
 
+  it("keeps going when the host stops reading before it exits, and ends every app when it does", async () => {
+    const shared = await started_host();
+    const tasks = shared.link("x-tasks", "X-Tasks");
+    const budget = shared.link("x-budget", "X-Budget");
+    await Promise.all([tasks.ready, budget.ready]);
+    const budget_exit = new Promise<unknown[]>((resolve) => budget.once("exit", (...details: unknown[]) => resolve(details)));
+
+    const waiting = tasks.request({ kind: "fake_close_input" } as never);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    for (let index = 0; index < 20; index++) tasks.send(load(1, "x-tasks://app/"));
+    budget.stop();
+    shared.link("x-media-tracker", "X-Media-Tracker").ready.catch(() => undefined);
+
+    await expect(waiting).rejects.toThrow("The window host stopped.");
+    expect(await budget_exit).toEqual([0, null]);
+  });
+
   it("explains a host that stops before it is ready", async () => {
     const shared = new SharedHost({ gjs: process.execPath, environment: process.env });
 

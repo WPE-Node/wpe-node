@@ -97,6 +97,19 @@ describe("HostLink", () => {
     expect(await exit).toEqual([3, null]);
   });
 
+  it("keeps going when the host stops reading before it exits, and reports the exit", async () => {
+    const link = spawn_host({ gjs: fake_host, environment: process.env });
+    const exit = new Promise<unknown[]>((resolve) => link.once("exit", (...details: unknown[]) => resolve(details)));
+
+    await link.ready;
+    const waiting = link.request(fake_request("fake_close_input"));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    for (let index = 0; index < 20; index++) link.send({ type: "quit" });
+
+    await expect(waiting).rejects.toThrow("The window host stopped.");
+    expect(await exit).toEqual([4, null]);
+  });
+
   it("ignores messages sent after it stopped", async () => {
     const link = spawn_host({ gjs: fake_host, environment: process.env });
 
