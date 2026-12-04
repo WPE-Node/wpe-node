@@ -45,7 +45,7 @@
     "test": "vitest run",
     "coverage": "vitest run --coverage",
     "lint": "oxlint",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "dependencies": {
     "esbuild-wasm": "^0.28.2"
