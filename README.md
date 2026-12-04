@@ -80,6 +80,12 @@ use_backend(shared_backend(shared, (code) => process.exit(code)));
 - An app that quits leaves the host to the others. Stopping the host closes every app's windows.
 - The electron module cannot tell a shared host from one of its own: both speak the same protocol.
 
+An app's main code can run in a worker of the process that owns the shared host. The process attaches the app with
+`shared.connect(id, name)` and relays it over a `MessagePort` with `serve_port`; in the worker, `worker_backend(port)`
+from `@x-tech-laboratories/x-webview/worker` links to the host through that port, and `run_app` from
+`@x-tech-laboratories/x-webview/cli` starts the app as the `x-webview` command does. Quitting such an app ends its worker
+alone.
+
 ## Packaging with Nix
 
 The flake's `packages.default` is `x-webview` with GJS, GTK 3, WebKitGTK and GStreamer wired in, for `x86_64-linux` and

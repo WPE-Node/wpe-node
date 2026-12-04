@@ -30,6 +30,14 @@
     "./runtime": {
       "types": "./dist/node/runtime.d.ts",
       "default": "./dist/node/runtime.js"
+    },
+    "./worker": {
+      "types": "./dist/node/worker_link.d.ts",
+      "default": "./dist/node/worker_link.js"
+    },
+    "./cli": {
+      "types": "./dist/node/cli.d.ts",
+      "default": "./dist/node/cli.js"
     }
   },
   "scripts": {
