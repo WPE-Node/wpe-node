@@ -60,6 +60,26 @@ Measured on a PinePhone, frames per second:
 | `safeStorage`                                  | Not available                                                                           |
 | Chromium-only web APIs                         | Not available: File System Access, Web Serial, WebUSB, Web Bluetooth                    |
 
+## One host for many apps
+
+Run alone, each app starts a window host of its own. A desktop that runs many apps, such as X-DE, can start one
+`SharedHost` and attach every app to it instead, so the GJS host and WebKit's network process run once:
+
+```ts
+import { SharedHost } from "@x-tech-laboratories/x-webview/host";
+import { shared_backend, use_backend } from "@x-tech-laboratories/x-webview/runtime";
+
+const shared = new SharedHost({ gjs: "gjs", environment: process.env });
+use_backend(shared_backend(shared, (code) => process.exit(code)));
+```
+
+- Each app is a session of its own in the host: its windows, calls, URL schemes and theme choice stay apart, and two
+  apps may use the same window ids.
+- Each app gets its own WebKit context, with its website data where WebKit keeps it for the app run alone
+  (`$XDG_DATA_HOME/<app id>` and `$XDG_CACHE_HOME/<app id>`), so an app keeps its storage whichever way it runs.
+- An app that quits leaves the host to the others. Stopping the host closes every app's windows.
+- The electron module cannot tell a shared host from one of its own: both speak the same protocol.
+
 ## Packaging with Nix
 
 The flake's `packages.default` is `x-webview` with GJS, GTK 3, WebKitGTK and GStreamer wired in, for `x86_64-linux` and
@@ -81,7 +101,8 @@ authorities, including those a NixOS configuration adds.
 ## Development
 
 `npm run build`, `npm test`, `npm run lint`. `scripts/smoke.sh` runs the sample app in `tests/fixtures/sample_app` on a
-private Xvfb display with real GJS and WebKitGTK from nixpkgs.
+private Xvfb display with real GJS and WebKitGTK from nixpkgs; its page has the strict Content-Security-Policy every X-app
+has. `scripts/smoke_shared.sh` runs two apps in one shared host the same way and checks that they stay apart.
 
 ## License
 

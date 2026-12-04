@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { DisplayInfo, HostMessage, MainMessage } from "../shared/protocol.ts";
-import { host_environment, rendering_mode, spawn_host, type HostLink, type RenderingMode } from "./host_link.ts";
+import { host_environment, rendering_mode, spawn_host, type HostLink, type RenderingMode, type SharedHost } from "./host_link.ts";
 
 // ============================================================================
 // App identity
@@ -43,6 +43,11 @@ export const standalone_backend: Backend = {
   start_host: (app, rendering) => spawn_host({ gjs: process.env.X_WEBVIEW_GJS ?? "gjs", environment: host_environment(process.env, rendering, app.name) }),
   exit: (code) => void process.exit(code),
 };
+
+// The app runs in a window host it shares with other apps, as its session there; exit is how the app ends.
+export function shared_backend(shared: SharedHost, exit: (code: number) => void): Backend {
+  return { start_host: (app) => shared.link(app.name, app.name), exit };
+}
 
 let backend: Backend = standalone_backend;
 

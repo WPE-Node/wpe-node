@@ -1,11 +1,11 @@
-// The main process's line to a window host: the protocol over any connection, and starting a host of the app's own.
+// The main process's line to a window host: the protocol over any connection, a host of the app's own, and a host shared by many apps.
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import type { DisplayInfo, HostMessage, HostRequest, MainMessage } from "../shared/protocol.ts";
+import type { DisplayInfo, HostMessage, HostRequest, MainMessage, SharedHostLine, SharedMainLine } from "../shared/protocol.ts";
 
 // ============================================================================
 // Rendering
@@ -146,11 +146,18 @@ export interface SpawnHostOptions {
   host_script?: string;
 }
 
-// Starts a GJS window host for this app alone and links to it over its standard input and output.
-export function spawn_host(options: SpawnHostOptions): HostLink {
+function start_host_process(options: SpawnHostOptions): ChildProcessWithoutNullStreams {
   const host_script = options.host_script ?? fileURLToPath(new URL("../host/main.js", import.meta.url));
   const child = spawn(options.gjs, ["-m", host_script], { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
   child.stderr.pipe(process.stderr);
+  return child;
+}
+
+const missing_host_hint = "is gjs with GTK 3 and WebKitGTK 4.1 installed?";
+
+// Starts a GJS window host for this app alone and links to it over its standard input and output.
+export function spawn_host(options: SpawnHostOptions): HostLink {
+  const child = start_host_process(options);
   const connection: HostConnection = {
     write: (line) => void (child.stdin.writable && child.stdin.write(line)),
     end: () => void child.stdin.end(),
@@ -158,5 +165,108 @@ export function spawn_host(options: SpawnHostOptions): HostLink {
     on_close: (listener) => void child.once("exit", listener),
     on_error: (listener) => void child.once("error", listener),
   };
-  return new ProtocolHostLink(connection, (code) => `The window host stopped before it was ready (exit code ${code}); is gjs with GTK 3 and WebKitGTK 4.1 installed?`);
+  return new ProtocolHostLink(connection, (code) => `The window host stopped before it was ready (exit code ${code}); ${missing_host_hint}`);
+}
+
+// ============================================================================
+// A host shared by many apps
+// ============================================================================
+
+interface AttachedApp {
+  line_listeners: ((line: string) => void)[];
+  close_listeners: ((code: number | null, signal: NodeJS.Signals | null) => void)[];
+  closed: boolean;
+}
+
+// One GJS window host for many apps. Each app attaches as a session of its own, with its own windows and website data,
+// and gets a link that speaks the same protocol as a host of its own, so the electron module cannot tell the two apart.
+export class SharedHost {
+  readonly ready: Promise<void>;
+  #child: ChildProcessWithoutNullStreams;
+  #apps = new Map<string, AttachedApp>();
+  #exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
+
+  constructor(options: SpawnHostOptions) {
+    this.#child = start_host_process(options);
+    let is_ready = false;
+    this.ready = new Promise((resolve, reject) => {
+      this.#child.once("error", reject);
+      this.#child.once("exit", (code) => {
+        if (!is_ready) reject(new Error(`The shared window host stopped before it was ready (exit code ${code}); ${missing_host_hint}`));
+      });
+      createInterface({ input: this.#child.stdout }).on("line", (line) => {
+        if (!line.trim()) return;
+        let parsed: SharedHostLine | HostMessage;
+        try {
+          parsed = JSON.parse(line) as SharedHostLine | HostMessage;
+        } catch {
+          process.stdout.write(`${line}\n`);
+          return;
+        }
+        if ("app" in parsed) {
+          const app = this.#apps.get(parsed.app);
+          const message_line = JSON.stringify(parsed.message);
+          for (const listener of app?.line_listeners ?? []) listener(message_line);
+          return;
+        }
+        if (parsed.type === "ready") {
+          is_ready = true;
+          resolve();
+        }
+      });
+    });
+    // A start that fails is reported to whoever awaits ready, not as an unhandled rejection.
+    this.ready.catch(() => undefined);
+    this.#child.once("exit", (code, signal) => {
+      this.#exit = { code, signal };
+      for (const app of this.#apps.values()) close_app(app, code, signal);
+      this.#apps.clear();
+    });
+  }
+
+  // Attaches an app by its id, which also names where WebKit keeps its website data, and links to its session.
+  link(app_id: string, name: string): HostLink {
+    if (this.#apps.has(app_id)) throw new Error(`${app_id} is already attached to this window host.`);
+    const app: AttachedApp = { line_listeners: [], close_listeners: [], closed: false };
+    this.#apps.set(app_id, app);
+    const connection: HostConnection = {
+      write: (line) => this.#write_raw(`{"app":${JSON.stringify(app_id)},"message":${line.trimEnd()}}\n`),
+      end: () => {
+        if (this.#apps.get(app_id) !== app) return;
+        this.#apps.delete(app_id);
+        this.#write({ detach: app_id });
+        close_app(app, 0, null);
+      },
+      on_line: (listener) => void app.line_listeners.push(listener),
+      on_close: (listener) => void app.close_listeners.push(listener),
+      on_error: () => undefined,
+    };
+    const link = new ProtocolHostLink(connection, (code) => `The shared window host stopped before ${name} was ready (exit code ${code}).`);
+    if (this.#exit) {
+      const { code, signal } = this.#exit;
+      queueMicrotask(() => close_app(app, code, signal));
+    } else {
+      this.#write({ attach: { app: app_id, name } });
+    }
+    return link;
+  }
+
+  // Ends the host and every app's windows with it.
+  stop(): void {
+    this.#child.stdin.end();
+  }
+
+  #write(line: SharedMainLine): void {
+    this.#write_raw(`${JSON.stringify(line)}\n`);
+  }
+
+  #write_raw(text: string): void {
+    if (this.#child.stdin.writable) this.#child.stdin.write(text);
+  }
+}
+
+function close_app(app: AttachedApp, code: number | null, signal: NodeJS.Signals | null): void {
+  if (app.closed) return;
+  app.closed = true;
+  for (const listener of app.close_listeners) listener(code, signal);
 }
