@@ -55,9 +55,14 @@ UI process for every running app. WebKit starts each page's web process and each
   servers, chosen by `WPE_DISPLAY`. X11 is not planned; if wanted, it belongs in an out-of-tree WPEPlatform plugin.
 - **Replaced** the first window host, a GJS program on GTK 3 and WebKitGTK 4.1, speaking the same protocol.
 - **Two ways to run.** As the daemon on `wpe.sock`, for every app; or with `--stdio` for one app, started by that app
-  when no daemon runs. WPE names a process's windows once (the Wayland app id comes from the program name), so only a
-  host of the app's own gives its windows the app's id; in the daemon they all carry `wpe-node`. Giving each app's
-  windows its own id there needs an addition to WPE.
+  when no daemon runs. Stock WPE names a process's windows once (the Wayland app id comes from the program name), so
+  WPE-Node's WPE package carries a patch (`nix/patches/wpewebkit-toplevel-roles.patch`, to be offered upstream) giving
+  each toplevel its own app id; with it, each app's windows in the daemon carry that app's id. Built against a WPE
+  without it, the daemon still runs, and its windows all carry `wpe-node`.
+- **Shell windows.** The same patch lets a toplevel be a wlr-layer-shell surface (a panel, dock, background or overlay,
+  anchored to screen edges, with an exclusive zone and keyboard mode), so a desktop shell can be written as WPE-Node
+  apps. Apps ask for it with the `wpeNode.layer` window option; compositors without wlr-layer-shell show an ordinary
+  window.
 - **What WPE does not have**, and what stands in: no title bars of its own (it asks the compositor, which GNOME refuses);
   no dialog widgets (file dialogs go through the desktop portal, message boxes are a small page of the host's own); no
   way to raise, unminimise or keep a minimum size for a toplevel (showing a hidden window gives it a fresh toplevel,

@@ -74,7 +74,25 @@ Measured on a PinePhone with the earlier WebKitGTK host, frames per second:
 Run alone, each app starts a window host of its own (`wpe-node-host --stdio`), named after the app so its windows carry
 the app's id. When `wpe-node-host` already runs as a daemon on `$XDG_RUNTIME_DIR/wpe-node/wpe.sock`, every app joins it
 instead, so the host's UI process runs once. A socket left behind by a daemon that is gone is passed over. In the
-daemon all windows carry the one id `wpe-node`, since WPE names windows once per process.
+daemon each app's windows carry that app's id, with the flake's WPE package; a stock WPE names every window in a
+process once, so there they all carry `wpe-node`.
+
+## Shell windows
+
+A desktop shell written as a WPE-Node app can make its panels, docks and backgrounds wlr-layer-shell surfaces with a
+WPE-Node option that Electron ignores (needs the flake's WPE package and a compositor with wlr-layer-shell, such as
+river, sway, labwc or phoc; elsewhere it is an ordinary window):
+
+```ts
+new BrowserWindow({
+  height: 32,
+  wpeNode: { layer: { layer: "top", anchor: ["top", "left", "right"], exclusive_zone: 32, keyboard: "none" } },
+});
+```
+
+`layer` is `background`, `bottom`, `top` or `overlay`; `anchor` lists the edges it holds to, and a pair of opposite
+edges stretches it between them; `exclusive_zone` keeps that much of the screen clear of other windows; `keyboard` is
+`none`, `exclusive` or `on_demand`; `margin` is `[top, right, bottom, left]`.
 
 A desktop that runs many apps in one process can also start a `SharedHost` of its own and attach every app to it:
 

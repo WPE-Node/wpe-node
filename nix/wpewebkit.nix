@@ -60,6 +60,10 @@ clangStdenv.mkDerivation (finalAttrs: {
     hash = "sha256-eHr9Mq4j6sBhYhRlOQ9EpGLodKnrq6C2VSHXI3+opeQ=";
   };
 
+  # One process showing many apps' windows: an app id per toplevel, and wlr-layer-shell surfaces for desktop shells
+  # (panels, docks, backgrounds). Written to be offered upstream.
+  patches = [ ./patches/wpewebkit-toplevel-roles.patch ];
+
   nativeBuildInputs = [
     bison
     cmake
@@ -84,7 +88,6 @@ clangStdenv.mkDerivation (finalAttrs: {
     libgcrypt
     libgpg-error
     libtasn1
-    libxkbcommon
     libxml2
     libxslt
     libpng
@@ -104,9 +107,12 @@ clangStdenv.mkDerivation (finalAttrs: {
     libgbm
   ];
 
+  # WPE Platform's public headers include xkbcommon's, and its Wayland headers wayland-client's.
   propagatedBuildInputs = [
     glib
     libsoup_3
+    libxkbcommon
+    wayland
   ];
 
   cmakeFlags = [

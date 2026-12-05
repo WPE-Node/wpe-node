@@ -60,6 +60,12 @@ struct _Window {
     gboolean shown_ready;
     gboolean allow_next_navigation; // set by a load the app asked for, so its own navigation is not put to it again
     gboolean toplevel_closed;       // the toplevel's close was asked once; WPE asks only once per toplevel
+    // A desktop shell's window (panel, dock, background) is a wlr-layer-shell surface on this layer; -1 for an app window.
+    int layer;
+    guint layer_anchor;             // wlr-layer-shell's bits: 1 top, 2 bottom, 4 left, 8 right
+    int layer_exclusive_zone;
+    guint layer_keyboard;           // 0 none, 1 exclusive, 2 on demand
+    int layer_margin[4];            // top, right, bottom, left
 };
 
 // ============================================================================
@@ -122,6 +128,9 @@ void foreach_session(void (*func)(Session *session, gpointer data), gpointer dat
 // ============================================================================
 
 void create_window(Session *session, JsonObject *message);
+// A new toplevel for a session's window (NULL for one of the host's own, such as a message box): with the app's id,
+// and as a layer surface for a shell window, where WPE supports them.
+WPEToplevel *new_toplevel(WPEDisplay *display, Session *session, Window *window);
 void window_command(Session *session, JsonObject *message);
 // Ends a window: no more events, its view and toplevel released, `closed` sent when announce is set.
 void window_close(Window *window, gboolean announce);

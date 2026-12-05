@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { decode, encode } from "../shared/codec.ts";
-import type { HostMessage, IpcReply, Rectangle, WindowCommand, WindowEvent } from "../shared/protocol.ts";
+import type { HostMessage, IpcReply, LayerSettings, Rectangle, WindowCommand, WindowEvent } from "../shared/protocol.ts";
 import { cached_preload } from "./preload.ts";
 import { app_info, host, mark, runtime_events } from "./runtime.ts";
 
@@ -258,6 +258,9 @@ export interface BrowserWindowOptions {
   resizable?: boolean;
   backgroundColor?: string;
   webPreferences?: { preload?: string; devTools?: boolean; [key: string]: unknown };
+  // WPE-Node's own options, which Electron ignores: `layer` makes the window part of a desktop shell (a panel, dock,
+  // background or overlay) on compositors with wlr-layer-shell.
+  wpeNode?: { layer?: LayerSettings };
   [key: string]: unknown;
 }
 
@@ -347,6 +350,7 @@ export class BrowserWindow extends EventEmitter {
         resizable: options.resizable,
         preload_source,
         developer_tools: options.webPreferences?.devTools !== false,
+        layer: options.wpeNode?.layer,
       },
     });
   }
