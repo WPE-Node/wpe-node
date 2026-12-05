@@ -1,0 +1,146 @@
+# WPE-Node design
+
+WPE-Node is a lightweight drop-in replacement for Electron on Linux. An Electron app's main process, preload and page
+run unchanged; the main process on the system's own `node`, the pages on the system's WebKit. This document describes
+where the project is going. The [README](../README.md) describes what runs today.
+
+## Goals
+
+- **Drop-in.** An existing Electron app runs without changes: `wpe-node` stands where the `electron` binary would, and
+  `import ... from "electron"` is answered by WPE-Node's own module.
+- **Light.** No bundled Chromium or Node. Every app shares the system's WebKit and Node, and one shared WebKit UI
+  process serves every running app.
+- **Runs where Chromium cannot.** Draws through OpenGL ES 2.0 GPUs and small devices that Chromium no longer supports.
+- **Embeddable.** A desktop shell or device platform can host WPE-Node apps on its own terms by implementing one
+  interface, the platform driver, instead of patching WPE-Node.
+
+## Parts
+
+WPE-Node is one repository with two packages and a native program:
+
+| Part                       | Where              | Package             | What it does                                                      |
+| -------------------------- | ------------------ | ------------------- | ----------------------------------------------------------------- |
+| Core                       | `packages/core`    | `wpe-node`          | Electron compatibility, the app runner, the platform driver API   |
+| WPE host daemon            | `host/` (planned)  | ships with the core | One native process that draws every app's windows with WPE WebKit |
+| Desktop integration module | `packages/desktop` | `@wpe-node/desktop` | The platform driver for ordinary Linux desktops                   |
+
+### Core
+
+- **Electron compatibility.** The `electron` module for the main process (`app`, `BrowserWindow`, `webContents`,
+  `ipcMain`, `dialog`, `shell`, `session`, `protocol`, ...) and the renderer side the daemon injects into each page
+  (`ipcRenderer`, `contextBridge`, the preload). Apps keep working unchanged; APIs that make no sense off Chromium are
+  present and inert, as listed in the README.
+- **The app's main process** runs on the system's `node`, so every app shares one Node install and gets its security
+  updates from the system.
+- **The link to the host daemon**: JSON lines over a Unix socket, each message tagged with its app, keeping dates, maps,
+  sets and bytes across the wire.
+- **The platform driver API** (below).
+- **The `wpe-node` command**, and the Nix package with `wrap_app` for packaging an app.
+
+### WPE host daemon
+
+One native process, written in C on WPE WebKit's WPEPlatform API (`WPEDisplay`, `WPEToplevel`, `WPEView`), is WebKit's
+UI process for every running app. WebKit starts each page's web process and each app's network process from it.
+
+- **Why one shared process:** the UI process and its libraries are loaded once instead of once per app, and a new app's
+  first window does not pay for starting them.
+- **Why C, not Node:** the daemon runs GLib's main loop and moves a DMA-BUF per frame; keeping that out of libuv and out
+  of any app's process keeps frames steady and lets the daemon outlive any app. It depends only on `wpe-webkit-2.0`,
+  `wpe-platform-2.0`, `glib-2.0` and `gio-2.0`, never on Node, so a Node upgrade cannot break it.
+- **Backends:** Wayland on desktops, DRM to draw straight to a screen with no compositor, and headless for tests and
+  servers, chosen by `WPE_DISPLAY`. X11 is not planned; if wanted, it belongs in an out-of-tree WPEPlatform plugin.
+- **Replaces** today's window host (a GJS program on GTK 3 and WebKitGTK 4.1) once it reaches parity; the protocol stays
+  the same, so the core's protocol tests keep guarding it.
+
+### Desktop integration module
+
+Implements the platform driver for an ordinary Linux desktop: XDG desktop portals for file dialogs, opening files and
+links and the like, notifications through the desktop's notification service, a StatusNotifierItem for `Tray`, the
+desktop's light or dark setting for `nativeTheme`, and so on. An app run with `wpe-node` on a normal desktop uses it.
+
+## Process model
+
+```
+ app A: node (main)  ─┐                         ┌─ web process (A's page)
+ app B: node (main)  ─┼─ Unix socket ─ WPE host ┼─ web process (B's page)
+ app C: node (main)  ─┘     daemon (C)          ├─ network process (A)
+                                                ├─ network process (B)
+                                                └─ network process (C)
+```
+
+- Each app's main code is its own `node` process by default: apps patch globals, load native addons and block their
+  event loop, and a process keeps that from reaching other apps.
+- Each app has its own WebKit network session, so its cookies, storage and cache stay its own. WebKit runs one network
+  process per session, so each app keeps its own network process.
+- The daemon starts with the first app and stays while any app runs.
+
+## Platform driver API
+
+The core never talks to the desktop directly. Everything outside the page goes through one TypeScript interface that the
+platform implements. Each call either answers or rejects as unsupported, and the core falls back the way it does for
+inert APIs today.
+
+| Group           | Calls                                                                                                             |
+| --------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Surfaces        | Create, show, hide and close a window's toplevel; title, size, state, focus; a role hint (normal, panel, overlay) |
+| Dialogs         | Open, save, message box                                                                                           |
+| Shell           | Open a URL, open a path, show an item in its folder, move to trash                                                |
+| Notifications   | Show, close, actions                                                                                              |
+| Status item     | Rows, menu, activation (`Tray`)                                                                                   |
+| Clipboard       | Read and write text                                                                                               |
+| Theme           | Dark or light, accent colour                                                                                      |
+| Displays        | Screens, work areas, scale factors                                                                                |
+| Lifecycle       | Single instance, start at login, start and stop an app's background service, idle time, power events              |
+| Launch hand-off | Accept "run this app" requests from the `wpe-node` command while the daemon runs                                  |
+| App runner      | Start and stop an app's main code                                                                                 |
+
+There are two layers of "platform": pixels and input belong to the daemon's WPEPlatform display (the built-in Wayland,
+DRM or headless backend, or one a platform supplies); everything above belongs to the platform driver.
+
+- The core ships no driver of its own; the desktop integration module ships the one for ordinary desktops.
+- A desktop shell built on WPE-Node implements the driver itself and does not use the desktop module. It can answer
+  dialogs, notifications and the status item in its own shell, give windows roles, and supervise apps' background
+  services.
+- **The app runner** decides how an app's main code runs. The default gives each app its own `node` process. A platform
+  that trusts its apps may run them as worker threads in one process instead, saving a Node process per app; the core
+  keeps the pieces that make the Electron module work inside a worker, but never chooses workers itself.
+
+## Launch hand-off
+
+When the daemon is running, the `wpe-node` command hands the app to it instead of starting a second one: it connects to
+`$XDG_RUNTIME_DIR/wpe-node/host.sock`, sends `{ v: 1, target, args, cwd }`, and reports the replies (`started`, `ended`,
+`running`, `error`). `WPE_NODE_STANDALONE=1` skips the hand-off and runs the app on its own.
+
+## Security
+
+- The daemon creates `$XDG_RUNTIME_DIR/wpe-node/` itself with mode 0700, not trusting the parent folder, and checks each
+  connection's `SO_PEERCRED` user against its own, refusing others: a connection can open windows and run JavaScript.
+- Every app registers with a stable app id, and the daemon gives it a network session with stable folders
+  (`$XDG_DATA_HOME/<app id>` and `$XDG_CACHE_HOME/<app id>`, where an app's website data is kept today), never a shared
+  or throwaway session. A later move to a `wpe-node/apps/<app id>` layout migrates once, on first start.
+- The preload and the `contextBridge` and `ipcRenderer` bridge are injected as user scripts at document start, in all
+  frames, before any page script, on every navigation. With `contextIsolation: true` the preload runs in its own script
+  world, as Electron's isolated world does. Messages come back through a `wpeNode` script message handler to the daemon,
+  then the socket, then `ipcMain`.
+
+## Licensing
+
+WPE-Node's own code is MIT. WebKit keeps its LGPL-2.1 and BSD licenses; WPE-Node links the system's WebKit dynamically,
+which those licenses allow from code under any license. A package that ships WebKit itself (the Nix WPE WebKit package,
+an armv7 build) carries WebKit's licenses and its source, as Linux distributions do.
+
+## Roadmap
+
+1. Package WPE WebKit 2.54 for Nix (lean: no GStreamer, no legacy libwpe API), and add the launch hand-off.
+2. Define the platform driver API in the core and move today's desktop calls behind it; the desktop module implements it,
+   first with what the GJS host does today, then with portals and StatusNotifierItem.
+3. Build the WPE host daemon: a spike that shows a page headless and over Wayland, then port the GJS host's behaviour to
+   it, speaking the existing protocol. Retire the GJS host at parity.
+4. Publish `wpe-node`, then `@wpe-node/desktop` (the desktop module depends on the core, so the core goes first).
+5. Later: armv7 builds for small devices; an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
+   File System Access, Web Bluetooth) for the apps that need them.
+
+## History
+
+WPE-Node began as X-WebView, which ran X-Tech Laboratories' apps on Linux phones through a GJS window host on
+WebKitGTK. It became its own project so that any Electron app can use it.

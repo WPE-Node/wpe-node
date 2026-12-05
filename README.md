@@ -5,6 +5,9 @@ unchanged, on the system's WebKit and the system's Node instead of a bundled Chr
 Chromium, share one engine and draw through the GPU on devices Chromium cannot use, such as the PinePhone's Mali-400
 with its OpenGL ES 2.0 driver. `wpe-node` stands where the `electron` binary would.
 
+Today each window is drawn by a GJS host on WebKitGTK. WPE-Node is moving to one shared native host on WPE WebKit and
+a platform driver that desktops implement: see [the design notes](docs/design.md).
+
 ```sh
 wpe-node path/to/app            # runs the app whose package.json names its main, like `electron path/to/app`
 wpe-node --bundle path/to/app   # bundles the app's preloads at build time
