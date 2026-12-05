@@ -24,7 +24,7 @@ function reply_to(message: Posted): string {
 const fake_window = {
   webkit: {
     messageHandlers: {
-      x_webview: {
+      wpe_node: {
         postMessage: async (text: string) => {
           const message = JSON.parse(text) as Posted;
           posted.push(message);
@@ -66,7 +66,7 @@ describe("page side", () => {
     const once = vi.fn();
     page.ipcRenderer.on("probe:news", heard);
     page.ipcRenderer.once("probe:news", once);
-    const receive = (globalThis as unknown as { __x_webview_receive: (channel: string, payload: string) => void }).__x_webview_receive;
+    const receive = (globalThis as unknown as { __wpe_node_receive: (channel: string, payload: string) => void }).__wpe_node_receive;
 
     page.ipcRenderer.send("probe:ping", new Date(0));
     receive("probe:news", encode([{ count: 1 }]));
@@ -94,7 +94,7 @@ describe("page side", () => {
     page.webFrame.setZoomLevel(1);
     page.webFrame.insertCSS("body { color: red }");
 
-    expect((globalThis as unknown as { __x_webview_errors: string[] }).__x_webview_errors).toEqual(["boom at page.js:3", "unhandled rejection: nope"]);
+    expect((globalThis as unknown as { __wpe_node_errors: string[] }).__wpe_node_errors).toEqual(["boom at page.js:3", "unhandled rejection: nope"]);
     expect(page.webFrame.getZoomFactor()).toBeCloseTo(1.2);
     expect(page.webFrame.getZoomLevel()).toBeCloseTo(1);
     expect(style_nodes.at(-1)?.textContent).toBe("body { color: red }");

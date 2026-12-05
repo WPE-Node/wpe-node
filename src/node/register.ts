@@ -1,4 +1,4 @@
-// Points every import or require of electron at X-WebView's own module.
+// Points every import or require of electron at WPE-Node's own module.
 
 import { registerHooks } from "node:module";
 

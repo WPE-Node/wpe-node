@@ -20,13 +20,13 @@ export interface AppInfo {
 export function read_app_info(app_path: string): AppInfo {
   try {
     const manifest = JSON.parse(readFileSync(join(app_path, "package.json"), "utf8")) as { name?: string; productName?: string; version?: string };
-    return { app_path, name: manifest.productName ?? manifest.name ?? "x-webview-app", version: manifest.version ?? "0.0.0" };
+    return { app_path, name: manifest.productName ?? manifest.name ?? "wpe-node-app", version: manifest.version ?? "0.0.0" };
   } catch {
-    return { app_path, name: "x-webview-app", version: "0.0.0" };
+    return { app_path, name: "wpe-node-app", version: "0.0.0" };
   }
 }
 
-export const app_info = read_app_info(process.env.X_WEBVIEW_APP_PATH ?? process.cwd());
+export const app_info = read_app_info(process.env.WPE_NODE_APP_PATH ?? process.cwd());
 
 // ============================================================================
 // Backend
@@ -40,7 +40,7 @@ export interface Backend {
 
 // The app runs alone: it starts a window host of its own, and quitting ends its process.
 export const standalone_backend: Backend = {
-  start_host: (app, rendering) => spawn_host({ gjs: process.env.X_WEBVIEW_GJS ?? "gjs", environment: host_environment(process.env, rendering, app.name) }),
+  start_host: (app, rendering) => spawn_host({ gjs: process.env.WPE_NODE_GJS ?? "gjs", environment: host_environment(process.env, rendering, app.name) }),
   exit: (code) => void process.exit(code),
 };
 
@@ -68,11 +68,11 @@ export const process_control = { exit: (code: number): void => backend.exit(code
 // Startup timing
 // ============================================================================
 
-const timing_wanted = process.env.X_WEBVIEW_TIMING === "1";
+const timing_wanted = process.env.WPE_NODE_TIMING === "1";
 
-// With X_WEBVIEW_TIMING=1, logs how long after the process started each step of startup came.
+// With WPE_NODE_TIMING=1, logs how long after the process started each step of startup came.
 export function mark(step: string): void {
-  if (timing_wanted) console.error(`[x-webview] ${performance.now().toFixed(0).padStart(6)} ms  ${step}`);
+  if (timing_wanted) console.error(`[wpe-node] ${performance.now().toFixed(0).padStart(6)} ms  ${step}`);
 }
 
 // ============================================================================
@@ -85,7 +85,7 @@ export const runtime_events = new EventEmitter();
 export const host_state = {
   displays: [] as DisplayInfo[],
   system_dark: false,
-  rendering: rendering_mode(process.env.X_WEBVIEW_RENDERING) as RenderingMode,
+  rendering: rendering_mode(process.env.WPE_NODE_RENDERING) as RenderingMode,
 };
 
 let link: HostLink | null = null;

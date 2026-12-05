@@ -12,7 +12,7 @@ const cli = new URL("../src/node/cli.ts", import.meta.url).pathname;
 
 describe("find_app", () => {
   it("starts a folder at its main, a folder main at its index, and a file at itself", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "x-webview-app-"));
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-app-"));
     await writeFile(join(folder, "package.json"), JSON.stringify({ main: "out/main" }));
     await mkdir(join(folder, "out", "main"), { recursive: true });
 
@@ -21,9 +21,9 @@ describe("find_app", () => {
   });
 });
 
-describe("x-webview command", () => {
+describe("wpe-node command", () => {
   it("runs a plain script when asked to run as node", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "x-webview-node-"));
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-node-"));
     const script = join(folder, "script.mjs");
     await writeFile(script, "console.log(JSON.stringify(process.argv.slice(2)))");
 
@@ -32,8 +32,8 @@ describe("x-webview command", () => {
     expect(JSON.parse(stdout)).toEqual(["one"]);
   });
 
-  it("runs an app's main with electron answered by X-WebView", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "x-webview-main-"));
+  it("runs an app's main with electron answered by WPE-Node", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-main-"));
     await writeFile(join(folder, "package.json"), JSON.stringify({ name: "probe", version: "2.0.0", main: "main.mjs" }));
     await writeFile(join(folder, "main.mjs"), 'import { app } from "electron"; console.log(JSON.stringify([app.getName(), app.getVersion(), process.versions.electron, process.type])); app.exit(0);');
 
@@ -43,20 +43,20 @@ describe("x-webview command", () => {
   });
 
   it("bundles an app's preloads at build time", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "x-webview-bundle-"));
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-bundle-"));
     await mkdir(join(folder, "out", "preload"), { recursive: true });
     await writeFile(join(folder, "out", "preload", "index.mjs"), 'import { contextBridge } from "electron"; contextBridge.exposeInMainWorld("probe", {});');
 
     const { stdout } = await run(process.execPath, [cli, "--bundle", folder]);
 
-    expect(stdout.trim()).toBe(join(folder, "out", "preload", "index.mjs.x-webview.js"));
+    expect(stdout.trim()).toBe(join(folder, "out", "preload", "index.mjs.wpe-node.js"));
     expect(await readFile(stdout.trim(), "utf8")).toContain("exposeInMainWorld");
   });
 });
 
-describe("x-webview --bundle-into", () => {
+describe("wpe-node --bundle-into", () => {
   it("bundles an app's preloads into a folder named by content", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "x-webview-into-"));
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-into-"));
     await writeFile(join(folder, "preload.js"), 'import { ipcRenderer } from "electron"; globalThis.probe = ipcRenderer;');
 
     const { stdout } = await run(process.execPath, [cli, "--bundle-into", join(folder, "bundles"), join(folder, "preload.js")]);
@@ -65,11 +65,11 @@ describe("x-webview --bundle-into", () => {
   });
 
   it("runs a packaged app named by its launcher, with only the app's own arguments", async () => {
-    const folder = await mkdtemp(join(tmpdir(), "x-webview-packaged-"));
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-packaged-"));
     await writeFile(join(folder, "package.json"), JSON.stringify({ name: "packaged", main: "main.mjs" }));
     await writeFile(join(folder, "main.mjs"), 'import { app } from "electron"; console.log(JSON.stringify([app.isPackaged, process.argv.slice(1)])); app.exit(0);');
 
-    const { stdout } = await run(process.execPath, [cli, "--open"], { env: { ...process.env, X_WEBVIEW_PACKAGED_APP: folder } });
+    const { stdout } = await run(process.execPath, [cli, "--open"], { env: { ...process.env, WPE_NODE_PACKAGED_APP: folder } });
 
     expect(JSON.parse(stdout)).toEqual([true, ["--open"]]);
   });

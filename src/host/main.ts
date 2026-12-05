@@ -31,7 +31,7 @@ function read_messages(): void {
       try {
         [line] = input.read_line_finish_utf8(result);
       } catch (error) {
-        printerr(`x-webview host: ${String(error)}`);
+        printerr(`wpe-node host: ${String(error)}`);
         line = null;
       }
       if (line === null) {
@@ -42,7 +42,7 @@ function read_messages(): void {
         try {
           handle_line(JSON.parse(line) as MainMessage | SharedMainLine);
         } catch (error) {
-          printerr(`x-webview host: ${String(error)}`);
+          printerr(`wpe-node host: ${String(error)}`);
         }
       }
       read_next();
@@ -181,7 +181,7 @@ function new_session(id: string, name: string, context: WebKit.WebContext, send:
 }
 
 // The app the host was started for, speaking the plain protocol on the default WebKit context.
-const own_session = new_session("", GLib.getenv("X_WEBVIEW_APP_NAME") ?? "X-WebView", WebKit.WebContext.get_default(), write_line);
+const own_session = new_session("", GLib.getenv("WPE_NODE_APP_NAME") ?? "WPE-Node", WebKit.WebContext.get_default(), write_line);
 
 const attached_sessions = new Map<string, Session>();
 let themed_session = own_session;
@@ -254,19 +254,19 @@ function report_state(host_window: HostWindow): void {
 function create_window(session: Session, window_id: number, settings: WindowSettings): void {
   const send_event = (event: WindowEvent) => session.send({ type: "window_event", window_id, event });
   const content_manager = new WebKit.UserContentManager();
-  content_manager.register_script_message_handler_with_reply("x_webview", null);
+  content_manager.register_script_message_handler_with_reply("wpe_node", null);
   if (settings.preload_source) {
     content_manager.add_script(WebKit.UserScript.new(settings.preload_source, WebKit.UserContentInjectedFrames.TOP_FRAME, WebKit.UserScriptInjectionTime.START, null, null));
   }
 
   const view = new WebKit.WebView({ user_content_manager: content_manager, web_context: session.context });
   const web_settings = view.get_settings();
-  web_settings.set_hardware_acceleration_policy(GLib.getenv("X_WEBVIEW_RENDERING") === "software" ? WebKit.HardwareAccelerationPolicy.NEVER : WebKit.HardwareAccelerationPolicy.ALWAYS);
+  web_settings.set_hardware_acceleration_policy(GLib.getenv("WPE_NODE_RENDERING") === "software" ? WebKit.HardwareAccelerationPolicy.NEVER : WebKit.HardwareAccelerationPolicy.ALWAYS);
   web_settings.set_allow_file_access_from_file_urls(true);
   web_settings.set_allow_universal_access_from_file_urls(true);
   web_settings.set_enable_developer_extras(settings.developer_tools ?? false);
   web_settings.set_javascript_can_access_clipboard(true);
-  if (GLib.getenv("X_WEBVIEW_CONSOLE") === "1") web_settings.set_enable_write_console_messages_to_stdout(true);
+  if (GLib.getenv("WPE_NODE_CONSOLE") === "1") web_settings.set_enable_write_console_messages_to_stdout(true);
 
   const background = settings.background ? parse_color(settings.background) : null;
   if (background) view.set_background_color(background);
@@ -286,7 +286,7 @@ function create_window(session: Session, window_id: number, settings: WindowSett
   view.show();
   // A window the app shows only when ready still needs its surface now, or WebKit lays the page out for a screen of no size.
   // The surface takes its app id from the program name, so an attached app's window is named for that app.
-  const program_name = GLib.get_prgname() ?? "x-webview";
+  const program_name = GLib.get_prgname() ?? "wpe-node";
   if (session.id) GLib.set_prgname(session.id);
   window.realize();
   if (session.id) GLib.set_prgname(program_name);
@@ -295,7 +295,7 @@ function create_window(session: Session, window_id: number, settings: WindowSett
   const host_window: HostWindow = { id: window_id, session, window, view, shown_ready: false, allow_next_navigation: false, closing: false };
   session.windows.set(window_id, host_window);
 
-  content_manager.connect("script-message-with-reply-received::x_webview", (_manager, value, reply) => {
+  content_manager.connect("script-message-with-reply-received::wpe_node", (_manager, value, reply) => {
     handle_page_message(host_window, value, reply);
     return true;
   });
@@ -400,7 +400,7 @@ function handle_page_message(host_window: HostWindow, value: JavaScriptCore.Valu
   try {
     message = JSON.parse(value.to_string()) as typeof message;
   } catch {
-    reply.return_error_message("X-WebView: unreadable message.");
+    reply.return_error_message("WPE-Node: unreadable message.");
     return;
   }
   const url = host_window.view.get_uri() ?? "";
@@ -427,7 +427,7 @@ function answer_page(session: Session, call_id: number, reply_text: string): voi
 // Window commands
 // ============================================================================
 
-// Script run from here is not the page's eval, so a page whose CSP forbids unsafe-eval, as every X-app's does, still runs it.
+// Script run from here is not the page's eval, so a page whose CSP forbids unsafe-eval still runs it.
 
 // Calls a function body in the page with named arguments, awaiting a promise it returns, and gives its value as JSON.
 function call_in_page(view: WebKit.WebView, body: string, args: Record<string, string>): Promise<string> {
@@ -472,7 +472,7 @@ async function run_javascript(view: WebKit.WebView, code: string): Promise<strin
 
 // Hands a message from the main process to the page's ipcRenderer listeners.
 function deliver_to_page(view: WebKit.WebView, channel: string, payload: string): Promise<string> {
-  return call_in_page(view, "globalThis.__x_webview_receive?.(channel, payload);", { channel, payload });
+  return call_in_page(view, "globalThis.__wpe_node_receive?.(channel, payload);", { channel, payload });
 }
 
 function run_window_command(host_window: HostWindow, command: WindowCommand): void {
@@ -540,7 +540,7 @@ function run_window_command(host_window: HostWindow, command: WindowCommand): vo
       view.get_inspector().show();
       return;
     case "send":
-      deliver_to_page(view, command.channel, command.payload).catch((error: unknown) => printerr(`x-webview host: ${String(error)}`));
+      deliver_to_page(view, command.channel, command.payload).catch((error: unknown) => printerr(`wpe-node host: ${String(error)}`));
       return;
   }
 }
@@ -797,8 +797,8 @@ function handle_message(session: Session, message: MainMessage): void {
 // ============================================================================
 
 Gtk.init(null);
-GLib.set_application_name(GLib.getenv("X_WEBVIEW_APP_NAME") ?? "X-WebView");
-GLib.set_prgname(GLib.getenv("X_WEBVIEW_APP_ID") ?? "x-webview");
+GLib.set_application_name(GLib.getenv("WPE_NODE_APP_NAME") ?? "WPE-Node");
+GLib.set_prgname(GLib.getenv("WPE_NODE_APP_ID") ?? "wpe-node");
 
 settle_font_dpi();
 system_dark = read_system_dark();

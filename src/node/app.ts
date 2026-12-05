@@ -91,7 +91,7 @@ let pending_handoff: Promise<void> | null = null;
 
 function lock_paths(): { lock_file: string; socket: string } {
   const user_data = get_path("userData");
-  return { lock_file: join(user_data, "X-WebViewLock"), socket: join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), "x-webview", `${createHash("sha256").update(user_data).digest("hex").slice(0, 16)}.sock`) };
+  return { lock_file: join(user_data, "WPE-NodeLock"), socket: join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), "wpe-node", `${createHash("sha256").update(user_data).digest("hex").slice(0, 16)}.sock`) };
 }
 
 function is_running(pid: number): boolean {
@@ -240,7 +240,7 @@ export class App extends EventEmitter {
     removeSwitch: () => {},
   };
   accessibilitySupportEnabled = false;
-  userAgentFallback = "Mozilla/5.0 (X11; Linux) AppleWebKit/605.1.15 (KHTML, like Gecko) X-WebView";
+  userAgentFallback = "Mozilla/5.0 (X11; Linux) AppleWebKit/605.1.15 (KHTML, like Gecko) WPE-Node";
   #name = app_info.name;
 
   get name(): string {
@@ -252,7 +252,7 @@ export class App extends EventEmitter {
   }
 
   get isPackaged(): boolean {
-    return Boolean(process.env.X_WEBVIEW_PACKAGED_APP);
+    return Boolean(process.env.WPE_NODE_PACKAGED_APP);
   }
 
   override on(event: string | symbol, listener: Listener): this {

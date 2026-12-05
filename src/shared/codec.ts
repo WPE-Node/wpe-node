@@ -4,7 +4,7 @@
 // Tags
 // ============================================================================
 
-const TAG = "$x_webview";
+const TAG = "$wpe_node";
 
 type Tagged =
   | { [TAG]: "undefined" }

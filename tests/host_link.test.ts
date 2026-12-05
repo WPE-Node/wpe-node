@@ -24,7 +24,7 @@ describe("rendering", () => {
     expect(environment.WEBKIT_DISABLE_COMPOSITING_MODE).toBeUndefined();
     expect(environment.WEBKIT_SKIA_ENABLE_CPU_RENDERING).toBe("1");
     expect(environment.GDK_GL).toBe("gles");
-    expect(environment.X_WEBVIEW_APP_NAME).toBe("app");
+    expect(environment.WPE_NODE_APP_NAME).toBe("app");
   });
 
   it("keeps a GL choice already made and draws on the GPU in gpu mode", () => {

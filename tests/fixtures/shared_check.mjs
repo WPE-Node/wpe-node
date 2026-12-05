@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { SharedHost } from "../../dist/node/host_link.js";
 
 const page = pathToFileURL(join(import.meta.dirname, "shared", "page.html")).href;
-const shared = new SharedHost({ gjs: process.env.X_WEBVIEW_GJS ?? "gjs", environment: process.env });
+const shared = new SharedHost({ gjs: process.env.WPE_NODE_GJS ?? "gjs", environment: process.env });
 await shared.ready;
 
 const open_window = (link) =>
@@ -22,8 +22,8 @@ const open_window = (link) =>
     link.send({ type: "window", window_id: 1, command: { kind: "load_url", url: page } });
   });
 
-const one = shared.link("x-webview-check-one", "Check One");
-const two = shared.link("x-webview-check-two", "Check Two");
+const one = shared.link("wpe-node-check-one", "Check One");
+const two = shared.link("wpe-node-check-two", "Check Two");
 await Promise.all([one.ready, two.ready]);
 const [one_events, two_events] = await Promise.all([open_window(one), open_window(two)]);
 
@@ -33,7 +33,7 @@ const report = {
   one_title: await run(one, "localStorage.setItem('owner', 'one'); document.title"),
   two_sees_owner: await run(two, "localStorage.getItem('owner')"),
   one_sees_owner: await run(one, "localStorage.getItem('owner')"),
-  data_folders: ["x-webview-check-one", "x-webview-check-two"].map((id) => existsSync(join(process.env.XDG_DATA_HOME ?? "", id))),
+  data_folders: ["wpe-node-check-one", "wpe-node-check-two"].map((id) => existsSync(join(process.env.XDG_DATA_HOME ?? "", id))),
 };
 two.stop();
 await new Promise((resolve) => setTimeout(resolve, 500));

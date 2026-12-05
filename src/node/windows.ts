@@ -327,7 +327,7 @@ export class BrowserWindow extends EventEmitter {
         preload_source = await cached_preload(preload);
         mark(`window ${this.id} preload ready`);
       } catch (error) {
-        console.error(`X-WebView could not bundle the preload ${preload}:`, error);
+        console.error(`WPE-Node could not bundle the preload ${preload}:`, error);
       }
     }
     await link.ready;
@@ -424,11 +424,11 @@ export class BrowserWindow extends EventEmitter {
     }
   }
 
-  // The page's own clock, read once it has loaded, for X_WEBVIEW_TIMING.
+  // The page's own clock, read once it has loaded, for WPE_NODE_TIMING.
   #report_page_timing(): void {
-    if (process.env.X_WEBVIEW_TIMING !== "1") return;
-    const read = `(() => { const n = performance.getEntriesByType("navigation")[0]; const paint = performance.getEntriesByName("first-contentful-paint")[0]; return { dom_ready: n?.domContentLoadedEventEnd, loaded: n?.loadEventEnd, first_paint: paint?.startTime, elements: document.querySelectorAll("*").length, text: document.body?.innerText.slice(0, 120), errors: globalThis.__x_webview_errors ?? [], viewport: [innerWidth, innerHeight, devicePixelRatio] }; })()`;
-    setTimeout(() => void this.webContents.executeJavaScript(read).then((times) => console.error(`[x-webview] page clock for window ${this.id}: ${JSON.stringify(times)} ms after its navigation began`), () => undefined), 3000);
+    if (process.env.WPE_NODE_TIMING !== "1") return;
+    const read = `(() => { const n = performance.getEntriesByType("navigation")[0]; const paint = performance.getEntriesByName("first-contentful-paint")[0]; return { dom_ready: n?.domContentLoadedEventEnd, loaded: n?.loadEventEnd, first_paint: paint?.startTime, elements: document.querySelectorAll("*").length, text: document.body?.innerText.slice(0, 120), errors: globalThis.__wpe_node_errors ?? [], viewport: [innerWidth, innerHeight, devicePixelRatio] }; })()`;
+    setTimeout(() => void this.webContents.executeJavaScript(read).then((times) => console.error(`[wpe-node] page clock for window ${this.id}: ${JSON.stringify(times)} ms after its navigation began`), () => undefined), 3000);
   }
 
   #mark_closed(): void {

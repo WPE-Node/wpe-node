@@ -194,10 +194,10 @@ export const systemPreferences = {
 export const safeStorage = {
   isEncryptionAvailable: (): boolean => false,
   encryptString: (): never => {
-    throw new Error("X-WebView has no safeStorage.");
+    throw new Error("WPE-Node has no safeStorage.");
   },
   decryptString: (): never => {
-    throw new Error("X-WebView has no safeStorage.");
+    throw new Error("WPE-Node has no safeStorage.");
   },
 };
 

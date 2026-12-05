@@ -1,4 +1,4 @@
-// Bundles an app's preload into one script the page runs before its own, with the electron module swapped for the page's side of X-WebView.
+// Bundles an app's preload into one script the page runs before its own, with the electron module swapped for the page's side of WPE-Node.
 
 import { createHash } from "node:crypto";
 import { builtinModules } from "node:module";
@@ -12,16 +12,16 @@ const electron_names = new Set(["electron", "electron/renderer", "electron/commo
 const node_names = new Set([...builtinModules, ...builtinModules.map((name) => `node:${name}`)]);
 
 export function cache_folder(environment: NodeJS.ProcessEnv = process.env): string {
-  return join(environment.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "x-webview", "preload");
+  return join(environment.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "wpe-node", "preload");
 }
 
 // ============================================================================
 // Bundling
 // ============================================================================
 
-// esbuild-wasm starts a node found by name, so the Node that runs X-WebView is put first on the path while it starts.
+// esbuild-wasm starts a node found by name, so the Node that runs WPE-Node is put first on the path while it starts.
 function with_own_node_on_path<Result>(start: () => Result): Result {
-  const own_node = process.env.X_WEBVIEW_NODE ?? process.execPath;
+  const own_node = process.env.WPE_NODE_NODE ?? process.execPath;
   const saved_path = process.env.PATH;
   process.env.PATH = [dirname(own_node), saved_path].filter(Boolean).join(delimiter);
   try {
@@ -43,7 +43,7 @@ export async function bundle_preload(preload_path: string): Promise<string> {
     logLevel: "silent",
     plugins: [
       {
-        name: "x-webview-electron",
+        name: "wpe-node-electron",
         setup(build) {
           build.onResolve({ filter: /^electron(\/.*)?$/ }, (args) => (electron_names.has(args.path) ? { path: page_electron } : undefined));
           build.onResolve({ filter: /.*/ }, (args) => (node_names.has(args.path) ? { path: args.path, external: true } : undefined));
@@ -60,9 +60,9 @@ export async function bundle_preload(preload_path: string): Promise<string> {
 // Cache
 // ============================================================================
 
-// The bundle `x-webview --bundle` writes beside a preload at build time.
+// The bundle `wpe-node --bundle` writes beside a preload at build time.
 export function prebuilt_path(preload_path: string): string {
-  return `${preload_path}.x-webview.js`;
+  return `${preload_path}.wpe-node.js`;
 }
 
 export async function write_prebuilt(preload_path: string): Promise<string> {
@@ -88,7 +88,7 @@ export async function find_preloads(folder: string): Promise<string[]> {
   const preload_folder = join(folder, "out", "preload");
   const searched = await stat(preload_folder).then((details) => (details.isDirectory() ? preload_folder : folder), () => folder);
   const names = await readdir(searched);
-  return names.filter((name) => /\.(c|m)?js$/.test(name) && !name.endsWith(".x-webview.js")).map((name) => join(searched, name));
+  return names.filter((name) => /\.(c|m)?js$/.test(name) && !name.endsWith(".wpe-node.js")).map((name) => join(searched, name));
 }
 
 // Bundling is slow on a phone, so a build-time bundle is used when it is current, and otherwise each bundle is cached by the preload's path, size and change time.
@@ -96,7 +96,7 @@ export async function cached_preload(preload_path: string, cache = cache_folder(
   const details = await stat(preload_path);
   const prebuilt = await stat(prebuilt_path(preload_path)).catch(() => null);
   if (prebuilt && prebuilt.mtimeMs >= details.mtimeMs) return readFile(prebuilt_path(preload_path), "utf8");
-  const packaged_folder = process.env.X_WEBVIEW_PRELOADS;
+  const packaged_folder = process.env.WPE_NODE_PRELOADS;
   if (packaged_folder) {
     const packaged = await readFile(join(packaged_folder, content_name(await readFile(preload_path, "utf8"))), "utf8").catch(() => null);
     if (packaged !== null) return packaged;

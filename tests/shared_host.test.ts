@@ -27,8 +27,8 @@ const load = (window_id: number, url: string): MainMessage => ({ type: "window",
 describe("SharedHost", () => {
   it("gives each attached app a session of its own, ready on its own", async () => {
     const shared = await started_host();
-    const tasks = shared.link("x-tasks", "X-Tasks");
-    const fitness = shared.link("x-fitness", "X-Fitness");
+    const tasks = shared.link("notes", "Notes");
+    const fitness = shared.link("photos", "Photos");
 
     const [tasks_ready, fitness_ready] = await Promise.all([tasks.ready, fitness.ready]);
 
@@ -39,8 +39,8 @@ describe("SharedHost", () => {
 
   it("keeps two apps' windows apart even when they use the same window id", async () => {
     const shared = await started_host();
-    const tasks = shared.link("x-tasks", "X-Tasks");
-    const fitness = shared.link("x-fitness", "X-Fitness");
+    const tasks = shared.link("notes", "Notes");
+    const fitness = shared.link("photos", "Photos");
     const tasks_events = events_of(tasks);
     const fitness_events = events_of(fitness);
     await Promise.all([tasks.ready, fitness.ready]);
@@ -55,8 +55,8 @@ describe("SharedHost", () => {
 
   it("answers each app's requests to that app, though their request ids are the same", async () => {
     const shared = await started_host();
-    const tasks = shared.link("x-tasks", "X-Tasks");
-    const fitness = shared.link("x-fitness", "X-Fitness");
+    const tasks = shared.link("notes", "Notes");
+    const fitness = shared.link("photos", "Photos");
 
     const [tasks_answer, fitness_answer] = await Promise.all([
       tasks.request<string>({ kind: "read_clipboard" }),
@@ -69,10 +69,10 @@ describe("SharedHost", () => {
   });
 
   it("wraps each app's messages with its id, and detaches an app that stops without ending the host", async () => {
-    const log_file = join(await mkdtemp(join(tmpdir(), "x-webview-shared-")), "host.log");
+    const log_file = join(await mkdtemp(join(tmpdir(), "wpe-node-shared-")), "host.log");
     const shared = await started_host(log_file);
-    const tasks = shared.link("x-tasks", "X-Tasks");
-    const fitness = shared.link("x-fitness", "X-Fitness");
+    const tasks = shared.link("notes", "Notes");
+    const fitness = shared.link("photos", "Photos");
     const tasks_exit = new Promise<unknown[]>((resolve) => tasks.once("exit", (...details: unknown[]) => resolve(details)));
     await Promise.all([tasks.ready, fitness.ready]);
 
@@ -82,43 +82,43 @@ describe("SharedHost", () => {
 
     const lines = (await readFile(log_file, "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>);
     expect(still_answering).toBe("copied");
-    expect(lines).toContainEqual({ attach: { app: "x-tasks", name: "X-Tasks" } });
-    expect(lines).toContainEqual({ app: "x-tasks", message: { type: "quit" } });
-    expect(lines).toContainEqual({ detach: "x-tasks" });
+    expect(lines).toContainEqual({ attach: { app: "notes", name: "Notes" } });
+    expect(lines).toContainEqual({ app: "notes", message: { type: "quit" } });
+    expect(lines).toContainEqual({ detach: "notes" });
     shared.stop();
   });
 
   it("refuses the same app twice", async () => {
     const shared = await started_host();
-    shared.link("x-tasks", "X-Tasks");
+    shared.link("notes", "Notes");
 
-    expect(() => shared.link("x-tasks", "X-Tasks")).toThrow("already attached");
+    expect(() => shared.link("notes", "Notes")).toThrow("already attached");
     shared.stop();
   });
 
   it("fails every app's waiting requests when the host stops, and links made afterwards", async () => {
     const shared = await started_host();
-    const tasks = shared.link("x-tasks", "X-Tasks");
+    const tasks = shared.link("notes", "Notes");
     await tasks.ready;
     const waiting = tasks.request({ kind: "fake_hang" } as never);
     void tasks.request({ kind: "fake_exit" } as never).catch(() => undefined);
 
     await expect(waiting).rejects.toThrow("The window host stopped.");
-    await expect(shared.link("x-budget", "X-Budget").ready).rejects.toThrow("stopped before X-Budget was ready");
+    await expect(shared.link("music", "Music").ready).rejects.toThrow("stopped before Music was ready");
   });
 
   it("keeps going when the host stops reading before it exits, and ends every app when it does", async () => {
     const shared = await started_host();
-    const tasks = shared.link("x-tasks", "X-Tasks");
-    const budget = shared.link("x-budget", "X-Budget");
+    const tasks = shared.link("notes", "Notes");
+    const budget = shared.link("music", "Music");
     await Promise.all([tasks.ready, budget.ready]);
     const budget_exit = new Promise<unknown[]>((resolve) => budget.once("exit", (...details: unknown[]) => resolve(details)));
 
     const waiting = tasks.request({ kind: "fake_close_input" } as never);
     await new Promise((resolve) => setTimeout(resolve, 100));
-    for (let index = 0; index < 20; index++) tasks.send(load(1, "x-tasks://app/"));
+    for (let index = 0; index < 20; index++) tasks.send(load(1, "notes://app/"));
     budget.stop();
-    shared.link("x-media-tracker", "X-Media-Tracker").ready.catch(() => undefined);
+    shared.link("maps", "Maps").ready.catch(() => undefined);
 
     await expect(waiting).rejects.toThrow("The window host stopped.");
     expect(await budget_exit).toEqual([0, null]);

@@ -8,4 +8,4 @@ for path in $(nix-store -qR $packages); do
     if [ -d "$path/lib/girepository-1.0" ]; then typelib_folders="$typelib_folders:$path/lib/girepository-1.0"; fi
 done
 
-GI_TYPELIB_PATH="${typelib_folders#:}" X_WEBVIEW_GJS="$(echo "$packages" | grep gjs | head -1)/bin/gjs" "$@"
+GI_TYPELIB_PATH="${typelib_folders#:}" WPE_NODE_GJS="$(echo "$packages" | grep gjs | head -1)/bin/gjs" "$@"

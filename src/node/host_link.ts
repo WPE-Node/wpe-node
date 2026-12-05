@@ -19,7 +19,7 @@ export function rendering_mode(value: string | undefined): RenderingMode {
 
 // The host's environment for a rendering mode: hybrid draws pages on the CPU and composites them on the GPU, which measured fastest on GLES 2.0 phones.
 export function host_environment(base: NodeJS.ProcessEnv, mode: RenderingMode, app_name: string): NodeJS.ProcessEnv {
-  const environment: NodeJS.ProcessEnv = { ...base, X_WEBVIEW_RENDERING: mode, X_WEBVIEW_APP_NAME: app_name, X_WEBVIEW_APP_ID: app_name };
+  const environment: NodeJS.ProcessEnv = { ...base, WPE_NODE_RENDERING: mode, WPE_NODE_APP_NAME: app_name, WPE_NODE_APP_ID: app_name };
   if (mode === "software") {
     environment.WEBKIT_DISABLE_COMPOSITING_MODE = "1";
     return environment;

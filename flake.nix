@@ -1,5 +1,5 @@
 {
-  description = "X-WebView — runs Electron apps on the system WebKit";
+  description = "WPE-Node — runs Electron apps on the system WebKit";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -12,8 +12,8 @@
         pkgs = import nixpkgs { inherit system; };
         nodejs = pkgs.nodejs_24;
 
-        x_webview = pkgs.buildNpmPackage {
-          pname = "x-webview";
+        wpe_node = pkgs.buildNpmPackage {
+          pname = "wpe-node";
           version = (builtins.fromJSON (builtins.readFile ./package.json)).version;
           src = self;
 
@@ -49,12 +49,12 @@
           installPhase = ''
             runHook preInstall
             npm prune --omit=dev --ignore-scripts
-            mkdir -p $out/lib/x-webview
-            cp -r dist node_modules package.json $out/lib/x-webview/
-            makeWrapper ${nodejs}/bin/node $out/bin/x-webview \
-              --add-flags $out/lib/x-webview/dist/node/cli.js \
-              --set X_WEBVIEW_GJS ${pkgs.gjs}/bin/gjs \
-              --set X_WEBVIEW_LAUNCHER $out/bin/x-webview \
+            mkdir -p $out/lib/wpe-node
+            cp -r dist node_modules package.json $out/lib/wpe-node/
+            makeWrapper ${nodejs}/bin/node $out/bin/wpe-node \
+              --add-flags $out/lib/wpe-node/dist/node/cli.js \
+              --set WPE_NODE_GJS ${pkgs.gjs}/bin/gjs \
+              --set WPE_NODE_LAUNCHER $out/bin/wpe-node \
               --set-default SSL_CERT_DIR /etc/ssl/certs
             runHook postInstall
           '';
@@ -62,18 +62,18 @@
           # The GTK wrapping is added to the one wrapper rather than layered as a second script.
           dontWrapGApps = true;
           postFixup = ''
-            wrapProgram $out/bin/x-webview "''${gappsWrapperArgs[@]}"
+            wrapProgram $out/bin/wpe-node "''${gappsWrapperArgs[@]}"
           '';
 
           meta = {
             description = "Runs Electron apps on the system WebKit";
             license = pkgs.lib.licenses.mit;
-            mainProgram = "x-webview";
+            mainProgram = "wpe-node";
             platforms = [ "x86_64-linux" "aarch64-linux" ];
           };
         };
 
-        # An Electron app packaged to run on X-WebView: `app` is a folder holding the built app, such as an app package's lib/<name>.
+        # An Electron app packaged to run on WPE-Node: `app` is a folder holding the built app, such as an app package's lib/<name>.
         # The folder is copied rather than referenced, so the app package's own Electron is not carried along. `share` is a
         # package whose desktop files and icons are copied, `environment` adds variables and `path` adds tools to the PATH.
         wrap_app = { name, app, share ? null, environment ? { }, path ? [ ] }:
@@ -86,13 +86,13 @@
             nativeBuildInputs = [ pkgs.makeWrapper ];
             meta.mainProgram = name;
           } ''
-            mkdir -p $out/bin $out/lib $out/share/x-webview
+            mkdir -p $out/bin $out/lib $out/share/wpe-node
             cp -r --no-preserve=mode ${app} $out/lib/${name}
-            ${x_webview}/bin/x-webview --bundle-into $out/share/x-webview/preloads $out/lib/${name}
-            makeWrapper ${x_webview}/bin/x-webview $out/bin/${name} \
-              --set X_WEBVIEW_PACKAGED_APP $out/lib/${name} \
-              --set X_WEBVIEW_LAUNCHER $out/bin/${name} \
-              --set X_WEBVIEW_PRELOADS $out/share/x-webview/preloads \
+            ${wpe_node}/bin/wpe-node --bundle-into $out/share/wpe-node/preloads $out/lib/${name}
+            makeWrapper ${wpe_node}/bin/wpe-node $out/bin/${name} \
+              --set WPE_NODE_PACKAGED_APP $out/lib/${name} \
+              --set WPE_NODE_LAUNCHER $out/bin/${name} \
+              --set WPE_NODE_PRELOADS $out/share/wpe-node/preloads \
               ${environment_flags} ${path_flags}
             ${lib.optionalString (share != null) ''
               for folder in applications icons; do
@@ -102,13 +102,13 @@
           '';
       in
       {
-        packages.default = x_webview;
+        packages.default = wpe_node;
 
         lib = { inherit wrap_app; };
 
         devShells.default = pkgs.mkShell {
           packages = [ nodejs pkgs.gjs ];
-          inputsFrom = [ x_webview ];
+          inputsFrom = [ wpe_node ];
         };
       });
 }

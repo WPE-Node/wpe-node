@@ -1,11 +1,11 @@
 {
-  "name": "@x-tech-laboratories/x-webview",
+  "name": "wpe-node",
   "version": "0.1.0",
   "description": "Runs Electron apps on the system WebKit, drawing through the GPU on devices Chromium cannot use",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/x-tech-laboratories/X-WebView.git"
+    "url": "git+https://github.com/WPE-Node/wpe-node.git"
   },
   "type": "module",
   "engines": {
@@ -15,7 +15,7 @@
     "dist"
   ],
   "bin": {
-    "x-webview": "dist/node/cli.js"
+    "wpe-node": "dist/node/cli.js"
   },
   "exports": {
     "./electron": {

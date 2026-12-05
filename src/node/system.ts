@@ -34,7 +34,7 @@ function window_and_options<Options>(first: BrowserWindow | Options | undefined,
 }
 
 function unsupported(name: string): never {
-  throw new Error(`X-WebView has no ${name}; use the asynchronous version.`);
+  throw new Error(`WPE-Node has no ${name}; use the asynchronous version.`);
 }
 
 export const dialog = {

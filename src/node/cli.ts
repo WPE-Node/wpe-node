@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The x-webview command, which stands where the electron binary would: `x-webview <app>` runs an app, and with ELECTRON_RUN_AS_NODE it runs a plain script.
+// The wpe-node command, which stands where the electron binary would: `wpe-node <app>` runs an app, and with ELECTRON_RUN_AS_NODE it runs a plain script.
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -32,21 +32,21 @@ export function find_app(target: string): AppEntry {
 
 async function run_as_node(arguments_given: string[]): Promise<void> {
   const [script, ...rest] = arguments_given;
-  if (!script) throw new Error("usage: ELECTRON_RUN_AS_NODE=1 x-webview <script> [arguments]");
+  if (!script) throw new Error("usage: ELECTRON_RUN_AS_NODE=1 wpe-node <script> [arguments]");
   const script_path = resolve(script);
   process.argv = [process.execPath, script_path, ...rest];
   await import(pathToFileURL(script_path).href);
 }
 
-// A packaged app's launcher names its app in X_WEBVIEW_PACKAGED_APP and passes only the app's own arguments, as a packaged Electron app's binary does.
+// A packaged app's launcher names its app in WPE_NODE_PACKAGED_APP and passes only the app's own arguments, as a packaged Electron app's binary does.
 export async function run_app(arguments_given: string[]): Promise<void> {
-  const packaged_app = process.env.X_WEBVIEW_PACKAGED_APP;
+  const packaged_app = process.env.WPE_NODE_PACKAGED_APP;
   const [target = ".", ...rest] = packaged_app ? [packaged_app, ...arguments_given] : arguments_given;
   const entry = find_app(target);
-  const launcher = process.env.X_WEBVIEW_LAUNCHER ?? fileURLToPath(import.meta.url);
+  const launcher = process.env.WPE_NODE_LAUNCHER ?? fileURLToPath(import.meta.url);
 
-  process.env.X_WEBVIEW_APP_PATH = entry.app_path;
-  process.env.X_WEBVIEW_NODE = process.execPath;
+  process.env.WPE_NODE_APP_PATH = entry.app_path;
+  process.env.WPE_NODE_NODE = process.execPath;
   process.argv = packaged_app ? [launcher, ...rest] : [launcher, target, ...rest];
   process.execPath = launcher;
   (process.versions as Record<string, string>).electron = ELECTRON_VERSION;
@@ -58,7 +58,7 @@ export async function run_app(arguments_given: string[]): Promise<void> {
   await import(pathToFileURL(entry.main).href);
 }
 
-// `x-webview --bundle <app or preload>...` bundles preloads at build time beside each preload, so a phone never bundles at startup;
+// `wpe-node --bundle <app or preload>...` bundles preloads at build time beside each preload, so a phone never bundles at startup;
 // `--bundle-into <folder>` puts them in a folder of their own instead, for a package that cannot write beside the app.
 async function bundle_preloads(targets: string[], into?: string): Promise<void> {
   const { find_preloads, write_into, write_prebuilt } = await import("./preload.ts");

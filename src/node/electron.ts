@@ -1,4 +1,4 @@
-// The electron module as an app's main process imports it, answered by X-WebView's parts.
+// The electron module as an app's main process imports it, answered by WPE-Node's parts.
 
 import { app } from "./app.ts";
 import { clipboard, dialog, nativeTheme, Notification, powerMonitor, screen, shell } from "./system.ts";

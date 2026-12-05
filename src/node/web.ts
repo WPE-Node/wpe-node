@@ -179,7 +179,7 @@ export class Session {
   async clearCache(): Promise<void> {}
   async clearStorageData(): Promise<void> {}
   getUserAgent(): string {
-    return "X-WebView";
+    return "WPE-Node";
   }
   setUserAgent(): void {}
   setSpellCheckerEnabled(): void {}

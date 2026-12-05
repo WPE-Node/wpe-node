@@ -18,7 +18,7 @@ describe("worker link", () => {
   it("speaks to an app's session through a port as the app's own link would", async () => {
     const shared = await started_host();
     const { port1, port2 } = new MessageChannel();
-    serve_port(shared.connect("x-tasks", "X-Tasks"), port1);
+    serve_port(shared.connect("notes", "Notes"), port1);
     const link = new ProtocolHostLink(port_connection(port2), () => "stopped early");
 
     const ready = await link.ready;
@@ -36,7 +36,7 @@ describe("worker link", () => {
   it("tells the worker's link when the host stops", async () => {
     const shared = await started_host();
     const { port1, port2 } = new MessageChannel();
-    serve_port(shared.connect("x-tasks", "X-Tasks"), port1);
+    serve_port(shared.connect("notes", "Notes"), port1);
     const link = new ProtocolHostLink(port_connection(port2), () => "stopped early");
     await link.ready;
 
@@ -50,7 +50,7 @@ describe("worker link", () => {
   it("runs an app's main code in a real worker against the shared host", async () => {
     const shared = await started_host();
     const { port1, port2 } = new MessageChannel();
-    serve_port(shared.connect("x-tasks", "X-Tasks"), port1);
+    serve_port(shared.connect("notes", "Notes"), port1);
     const worker = new Worker(app_thread, { workerData: { port: port2 }, transferList: [port2] });
 
     const reply = await new Promise((resolve, reject) => {

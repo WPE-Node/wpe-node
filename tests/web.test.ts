@@ -11,11 +11,11 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // Setup
 // ============================================================================
 
-const scratch = await mkdtemp(join(tmpdir(), "x-webview-web-"));
+const scratch = await mkdtemp(join(tmpdir(), "wpe-node-web-"));
 const host_log = join(scratch, "host.log");
-process.env.X_WEBVIEW_GJS = fileURLToPath(new URL("./support/fake_host.mjs", import.meta.url));
+process.env.WPE_NODE_GJS = fileURLToPath(new URL("./support/fake_host.mjs", import.meta.url));
 process.env.FAKE_HOST_LOG = host_log;
-process.env.X_WEBVIEW_APP_PATH = fileURLToPath(new URL("./fixtures/sample_app", import.meta.url));
+process.env.WPE_NODE_APP_PATH = fileURLToPath(new URL("./fixtures/sample_app", import.meta.url));
 process.env.XDG_CONFIG_HOME = join(scratch, "config");
 process.env.XDG_RUNTIME_DIR = scratch;
 
@@ -96,7 +96,7 @@ describe("session", () => {
     expect(session.fromPartition()).toBe(session.defaultSession);
     expect(session.fromPartition("sync")).toBe(session.fromPartition("sync"));
     expect(session.fromPartition("sync")).not.toBe(session.defaultSession);
-    expect(session.defaultSession.getUserAgent()).toBe("X-WebView");
+    expect(session.defaultSession.getUserAgent()).toBe("WPE-Node");
     await expect(session.defaultSession.clearCache()).resolves.toBeUndefined();
   });
 

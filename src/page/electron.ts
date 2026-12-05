@@ -25,8 +25,8 @@ export interface IpcRendererEvent {
 }
 
 function host(): MessageHandler {
-  const handler = window.webkit?.messageHandlers?.x_webview;
-  if (!handler) throw new Error("X-WebView: this page has no link to its window host.");
+  const handler = window.webkit?.messageHandlers?.wpe_node;
+  if (!handler) throw new Error("WPE-Node: this page has no link to its window host.");
   return handler;
 }
 
@@ -60,7 +60,7 @@ export const ipcRenderer = {
     void post({ kind: "send", channel, payload: encode(args) });
   },
   sendSync(): never {
-    throw new Error("X-WebView has no ipcRenderer.sendSync; use ipcRenderer.invoke.");
+    throw new Error("WPE-Node has no ipcRenderer.sendSync; use ipcRenderer.invoke.");
   },
   postMessage(channel: string, message: unknown): void {
     ipcRenderer.send(channel, message);
@@ -111,13 +111,13 @@ function receive(channel: string, payload: string): void {
   }
 }
 
-Object.defineProperty(globalThis, "__x_webview_receive", { value: receive, configurable: false, enumerable: false, writable: false });
+Object.defineProperty(globalThis, "__wpe_node_receive", { value: receive, configurable: false, enumerable: false, writable: false });
 
 // ============================================================================
 // Errors
 // ============================================================================
 
-// The page's last uncaught errors, which X_WEBVIEW_TIMING reports, since WebKit shows them only in its inspector.
+// The page's last uncaught errors, which WPE_NODE_TIMING reports, since WebKit shows them only in its inspector.
 const page_errors: string[] = [];
 
 function keep_error(text: string): void {
@@ -127,7 +127,7 @@ function keep_error(text: string): void {
 
 window.addEventListener("error", (event) => keep_error(`${event.message} at ${event.filename}:${event.lineno}`));
 window.addEventListener("unhandledrejection", (event) => keep_error(`unhandled rejection: ${event.reason instanceof Error ? `${event.reason.message}\n${event.reason.stack ?? ""}` : String(event.reason)}`));
-Object.defineProperty(globalThis, "__x_webview_errors", { value: page_errors, configurable: false, enumerable: false });
+Object.defineProperty(globalThis, "__wpe_node_errors", { value: page_errors, configurable: false, enumerable: false });
 
 // ============================================================================
 // contextBridge
