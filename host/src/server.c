@@ -92,6 +92,7 @@ static void session_end(Session *session) {
     session_drop_scheme_requests(session);
     forget_session_theme(session);
     session->connection = NULL;
+    module_app_detached(session->app ? session->app : g_get_prgname());
 }
 
 static void session_end_and_unref(Session *session) {

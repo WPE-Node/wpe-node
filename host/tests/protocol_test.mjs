@@ -11,6 +11,8 @@ import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 
 const host_binary = process.argv[2];
+// The test host module (tests/test_module.c), which the shared daemon here loads.
+const test_module = process.argv[3];
 const root = mkdtempSync(join(tmpdir(), "wpe-node-host-"));
 const runtime = join(root, "runtime");
 const socket_path = join(runtime, "wpe-node", "wpe.sock");
@@ -37,7 +39,7 @@ async function check(name, body) {
 }
 
 function start_host() {
-  const child = spawn(host_binary, [], { env: environment, stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(host_binary, test_module ? ["--module", test_module] : [], { env: environment, stdio: ["ignore", "pipe", "inherit"] });
   const listening = new Promise((resolve, reject) => {
     const lines = createInterface({ input: child.stdout });
     lines.on("line", (line) => line.startsWith("listening ") && resolve());
@@ -243,17 +245,51 @@ try {
     assert.equal(full.message.event.visible, false);
   });
 
-  await check("a window takes an input region and layer changes, and stays usable", async () => {
+  await check("a window takes an input region and shell settings no module takes, and stays usable", async () => {
     const command = (body) => connection.send({ app: "notes", message: { type: "window", window_id: 2, command: body } });
     command({ kind: "set_input_region", rects: [{ x: 0, y: 0, width: 100, height: 40 }] });
     command({ kind: "set_input_region", rects: [] });
     command({ kind: "set_input_region", rects: null });
-    command({ kind: "set_layer", layer: { layer: "top", anchor: ["top", "left", "right"], exclusive_zone: 40, keyboard: "on_demand", margin: [1, 2, 3, 4] } });
+    command({ kind: "set_shell", shell: { kind: "unknown to the module" } });
     command({ kind: "show" });
-    await connection.expect((line) => event("notes", 2, "state")(line) && line.message.event.visible, "shown after set_layer");
-    command({ kind: "set_layer", layer: null });
+    await connection.expect((line) => event("notes", 2, "state")(line) && line.message.event.visible, "shown after set_shell");
+    command({ kind: "set_shell", shell: null });
     command({ kind: "set_background", color: "#00000000" });
     assert.equal((await run(connection, "notes", 2, "'still drawing'")).result, "still drawing");
+  });
+
+  if (test_module) await check("the host module makes shell windows' toplevels, updates them and answers the app", async () => {
+    const shell_request = async (request) => {
+      connection.send({ app: "notes", message: { type: "request", request_id: ++request_id, request: { kind: "shell", request } } });
+      return (await connection.expect(response("notes", request_id), "shell response")).message;
+    };
+    const command = (body) => connection.send({ app: "notes", message: { type: "window", window_id: 5, command: body } });
+    connection.send({ app: "notes", message: { type: "create_window", window_id: 5, settings: { title: "Panel", width: 300, height: 40, shell: { kind: "test" } } } });
+    command({ kind: "load_url", url: page_url });
+    await connection.expect(event("notes", 5, "did_finish_load"), "shell window loaded");
+    command({ kind: "show" });
+    await connection.expect((line) => event("notes", 5, "state")(line) && line.message.event.visible, "shell window shown");
+    const first = await shell_request({});
+    assert.deepEqual([first.result.app, first.result.created, first.result.updated], ["notes", 1, 0]);
+
+    command({ kind: "set_shell", shell: { kind: "test", in_place: true } });
+    command({ kind: "set_size", width: 320, height: 48 });
+    const updated = await shell_request({});
+    assert.deepEqual([updated.result.created, updated.result.updated], [1, 2]);
+
+    // Settings the module cannot take in place get a new toplevel from it.
+    command({ kind: "set_shell", shell: { kind: "test" } });
+    assert.equal((await shell_request({})).result.created, 2);
+    assert.equal((await run(connection, "notes", 5, "document.title")).result, "Shared page");
+
+    await shell_request({ emit: { locked: true } });
+    const heard = await connection.expect((line) => line.app === "notes" && line.message.type === "shell_event", "shell event");
+    assert.deepEqual(heard.message.event, { locked: true });
+
+    const failed = await shell_request({ fail: true });
+    assert.equal(failed.ok, false);
+    assert.match(failed.error, /asked to fail/);
+    command({ kind: "close" });
   });
 
   await check("an app's dark theme reaches its pages", async () => {
@@ -296,6 +332,10 @@ try {
   await check("detaching one app leaves the other working", async () => {
     connection.send({ detach: "photos" });
     assert.equal((await run(connection, "notes", 1, "'still here'")).result, "still here");
+    if (test_module) {
+      connection.send({ app: "notes", message: { type: "request", request_id: ++request_id, request: { kind: "shell", request: {} } } });
+      assert.equal((await connection.expect(response("notes", request_id), "detached count")).message.result.detached, 1);
+    }
   });
 
   await check("a second daemon on the same socket refuses to start", () => {
@@ -321,6 +361,20 @@ try {
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");
 }
+
+if (test_module) await check("a module that cannot start, or was built for another API, stops the daemon plainly", () => {
+  const start = (extra) => spawnSync(host_binary, ["--module", test_module, "--socket", join(runtime, "module-test.sock")],
+    { env: { ...environment, ...extra }, encoding: "utf8", timeout: 20000 });
+  const failing = start({ WPE_NODE_TEST_MODULE_FAIL: "1" });
+  assert.equal(failing.status, 1);
+  assert.match(failing.stderr, /did not start: told to fail/);
+  const old = start({ WPE_NODE_TEST_MODULE_OLD_API: "1" });
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /built for module API 0; this wpe-node-host .* has API 1/);
+  const missing = spawnSync(host_binary, ["--module", join(root, "nothing.so")], { env: environment, encoding: "utf8", timeout: 20000 });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Could not load the module/);
+});
 
 // A host started for one app: the plain protocol over its standard input and output.
 await check("a host started for one app speaks the plain protocol over its standard input and output", async () => {
@@ -364,6 +418,9 @@ await check("a host started for one app speaks the plain protocol over its stand
     assert.equal((await expect((message) => message.type === "response" && message.request_id === 1, "response")).result, "Shared page");
     // Its website data is where WebKit keeps it for a program named after the app.
     assert.equal(existsSync(join(root, "data", "solo")), true);
+    // With no host module, a shell request is refused plainly.
+    send({ type: "request", request_id: 2, request: { kind: "shell", request: {} } });
+    assert.match((await expect((message) => message.type === "response" && message.request_id === 2, "shell refusal")).error, /No shell module/);
 
     const exited = new Promise((resolve) => own.once("exit", (code) => resolve(code)));
     send({ type: "quit" });

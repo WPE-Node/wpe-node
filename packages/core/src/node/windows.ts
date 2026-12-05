@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { decode, encode } from "../shared/codec.ts";
-import type { HostMessage, IpcReply, LayerSettings, Rectangle, WindowCommand, WindowEvent } from "../shared/protocol.ts";
+import type { HostMessage, IpcReply, Rectangle, ShellSettings, WindowCommand, WindowEvent } from "../shared/protocol.ts";
 import { cached_preload } from "./preload.ts";
 import { app_info, host, mark, runtime_events } from "./runtime.ts";
 
@@ -268,9 +268,9 @@ export interface BrowserWindowOptions {
   backgroundColor?: string;
   transparent?: boolean;
   webPreferences?: { preload?: string; devTools?: boolean; [key: string]: unknown };
-  // WPE-Node's own options, which Electron ignores: `layer` makes the window part of a desktop shell (a panel, dock,
-  // background or overlay) on compositors with wlr-layer-shell.
-  wpeNode?: { layer?: LayerSettings };
+  // WPE-Node's own options, which Electron ignores: `shell` makes the window part of a desktop shell (a panel, dock or
+  // lock screen), with settings for the host module the desktop loads into the daemon.
+  wpeNode?: { shell?: ShellSettings };
   [key: string]: unknown;
 }
 
@@ -362,7 +362,7 @@ export class BrowserWindow extends EventEmitter {
         resizable: options.resizable,
         preload_source,
         developer_tools: options.webPreferences?.devTools !== false,
-        layer: options.wpeNode?.layer,
+        shell: options.wpeNode?.shell,
       },
     });
   }
@@ -585,9 +585,9 @@ export class BrowserWindow extends EventEmitter {
     this.command({ kind: "set_input_region", rects: ignore ? [] : this.#shape });
   }
 
-  // WPE-Node's own: changes a shell window's layer settings in place, or, with null, makes it an ordinary window.
-  setWpeNodeLayer(layer: LayerSettings | null): void {
-    this.command({ kind: "set_layer", layer });
+  // WPE-Node's own: changes a shell window's settings for the host module, or, with null, makes it an ordinary window.
+  setWpeNodeShell(shell: ShellSettings | null): void {
+    this.command({ kind: "set_shell", shell });
   }
 
   getBackgroundColor(): string {

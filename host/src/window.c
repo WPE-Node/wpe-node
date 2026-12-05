@@ -16,6 +16,7 @@
 
 static void window_clear(Window *window) {
     g_clear_pointer(&window->input_region, g_array_unref);
+    g_clear_pointer(&window->shell, json_node_unref);
     g_clear_object(&window->view);
     g_clear_object(&window->content);
     g_free(window->title);
@@ -156,27 +157,25 @@ static void on_focus(WPEView *view, GParamSpec *spec, Window *window) {
 // ============================================================================
 
 WPEToplevel *new_toplevel(WPEDisplay *display, Session *session, Window *window) {
-#ifdef HAVE_WPE_TOPLEVEL_ROLES
-    if (WPE_IS_DISPLAY_WAYLAND(display)) {
-        // An app run on its own is the program the host is named after; an app in the daemon has its id.
-        const char *app_id = session && session->app ? session->app : g_get_prgname();
-        int layer = window ? window->layer : -1;
-        WPEToplevel *toplevel = WPE_TOPLEVEL(g_object_new(WPE_TYPE_TOPLEVEL_WAYLAND, "display", display, "max-views", 1, "app-id", app_id, "layer", layer, NULL));
-        if (layer >= 0) {
-            WPEToplevelWayland *shell = WPE_TOPLEVEL_WAYLAND(toplevel);
-            // Sized first, so the layer state it sends asks for the window's size rather than WPE's default one.
-            wpe_toplevel_resize(toplevel, window->width, window->height);
-            wpe_toplevel_wayland_set_layer_anchor(shell, window->layer_anchor);
-            wpe_toplevel_wayland_set_layer_exclusive_zone(shell, window->layer_exclusive_zone);
-            wpe_toplevel_wayland_set_layer_keyboard_interactivity(shell, window->layer_keyboard);
-            wpe_toplevel_wayland_set_layer_margin(shell, window->layer_margin[0], window->layer_margin[1], window->layer_margin[2], window->layer_margin[3]);
+    // An app run on its own is the program the host is named after; an app in the daemon has its id.
+    const char *app_id = session && session->app ? session->app : g_get_prgname();
+    if (window) {
+        window->module_toplevel = FALSE;
+        if (window->shell) {
+            WPEToplevel *toplevel = module_create_toplevel(display, app_id, json_node_get_object(window->shell), window->width, window->height);
+            if (toplevel) {
+                window->module_toplevel = TRUE;
+                return toplevel;
+            }
+            static gboolean warned;
+            if (!warned && !module_loaded())
+                g_warning("Shell windows are ordinary windows: no host module is loaded");
+            warned = TRUE;
         }
-        return toplevel;
     }
-#else
-    (void)session;
-    if (window && window->layer >= 0)
-        g_warning("This WPE has no layer surfaces; the shell window is an ordinary window");
+#ifdef HAVE_WPE_APP_ID
+    if (WPE_IS_DISPLAY_WAYLAND(display))
+        return WPE_TOPLEVEL(g_object_new(WPE_TYPE_TOPLEVEL_WAYLAND, "display", display, "max-views", 1, "app-id", app_id, NULL));
 #endif
     return wpe_display_create_toplevel(display, 1);
 }
@@ -220,12 +219,12 @@ static void attach_toplevel(Window *window) {
     window->toplevel_closed = FALSE;
     window->minimized = FALSE;
     // Sized and titled before the view joins it: joining resizes the view to the toplevel, which the view's resize
-    // handler would then keep as the window's size.
-    wpe_toplevel_resize(toplevel, window->width, window->height);
+    // handler would then keep as the window's size. The host module sizes its own toplevels.
+    if (!window->module_toplevel)
+        wpe_toplevel_resize(toplevel, window->width, window->height);
     if (window->title)
         wpe_toplevel_set_title(toplevel, window->title);
     wpe_view_set_toplevel(view, toplevel);
-    window->toplevel_layer = window->layer;
     apply_input_region(window);
     if (window->fullscreen)
         wpe_toplevel_fullscreen(toplevel);
@@ -269,39 +268,12 @@ static void hide_window(Window *window) {
 
 static gboolean on_page_message(WebKitUserContentManager *manager, JSCValue *value, WebKitScriptMessageReply *reply, Window *window);
 
-// `{ layer, anchor: [edges], exclusive_zone, keyboard, margin: [top, right, bottom, left] }`, or none.
-static void read_layer(Window *window, JsonObject *settings) {
-    window->layer = -1;
-    window->layer_anchor = 0;
-    window->layer_exclusive_zone = 0;
-    window->layer_keyboard = 0;
-    memset(window->layer_margin, 0, sizeof(window->layer_margin));
-    const char *layer = string_member(settings, "layer");
-    static const char *const layers[] = {"background", "bottom", "top", "overlay"};
-    for (int index = 0; layer && index < 4; index++)
-        if (g_str_equal(layer, layers[index]))
-            window->layer = index;
-    if (window->layer < 0)
-        return;
-
-    JsonArray *anchor = array_member(settings, "anchor");
-    static const char *const edges[] = {"top", "bottom", "left", "right"};
-    for (guint index = 0; anchor && index < json_array_get_length(anchor); index++) {
-        JsonNode *edge = json_array_get_element(anchor, index);
-        if (!JSON_NODE_HOLDS_VALUE(edge) || json_node_get_value_type(edge) != G_TYPE_STRING)
-            continue;
-        for (int bit = 0; bit < 4; bit++)
-            if (g_str_equal(json_node_get_string(edge), edges[bit]))
-                window->layer_anchor |= 1u << bit;
-    }
-    window->layer_exclusive_zone = (int)CLAMP(int_member(settings, "exclusive_zone", 0), -1, 16384);
-    const char *keyboard = string_member(settings, "keyboard");
-    window->layer_keyboard = g_strcmp0(keyboard, "exclusive") == 0 ? 1 : g_strcmp0(keyboard, "on_demand") == 0 ? 2 : 0;
-    JsonArray *margin = array_member(settings, "margin");
-    for (guint index = 0; margin && index < 4 && index < json_array_get_length(margin); index++) {
-        JsonNode *value = json_array_get_element(margin, index);
-        if (JSON_NODE_HOLDS_VALUE(value) && json_node_get_value_type(value) != G_TYPE_STRING)
-            window->layer_margin[index] = (int)CLAMP(json_node_get_int(value), -16384, 16384);
+// A window's shell settings: an object for the host module, or none.
+static void set_shell(Window *window, JsonObject *shell) {
+    g_clear_pointer(&window->shell, json_node_unref);
+    if (shell) {
+        window->shell = json_node_new(JSON_NODE_OBJECT);
+        json_node_set_object(window->shell, shell);
     }
 }
 static gboolean on_decide_policy(WebKitWebView *view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, Window *window);
@@ -322,8 +294,7 @@ void create_window(Session *session, JsonObject *message) {
     window->width = (int)CLAMP(int_member(settings, "width", 800), 1, 16384);
     window->height = (int)CLAMP(int_member(settings, "height", 600), 1, 16384);
     window->fullscreen = bool_member(settings, "fullscreen", FALSE);
-    window->toplevel_layer = -1;
-    read_layer(window, object_member(settings, "layer"));
+    set_shell(window, object_member(settings, "shell"));
 
     // The page's way to the app: window.webkit.messageHandlers.wpe_node, with a reply for ipcRenderer.invoke.
     window->content = webkit_user_content_manager_new();
@@ -700,7 +671,12 @@ void window_command(Session *session, JsonObject *message) {
     } else if (g_str_equal(kind, "set_size")) {
         window->width = (int)CLAMP(int_member(command, "width", window->width), 1, 16384);
         window->height = (int)CLAMP(int_member(command, "height", window->height), 1, 16384);
-        if (toplevel)
+        if (toplevel && window->module_toplevel) {
+            if (!module_update_toplevel(toplevel, window->shell ? json_node_get_object(window->shell) : NULL, window->width, window->height)) {
+                detach_toplevel(window);
+                attach_toplevel(window);
+            }
+        } else if (toplevel)
             wpe_toplevel_resize(toplevel, window->width, window->height);
         else if (wpe_view_of(window))
             wpe_view_resized(wpe_view_of(window), window->width, window->height);
@@ -719,23 +695,12 @@ void window_command(Session *session, JsonObject *message) {
             }
         }
         apply_input_region(window);
-    } else if (g_str_equal(kind, "set_layer")) {
-        // Settings the current layer surface can take are applied to it; a change of layer, or between a layer and an
-        // ordinary window, takes a fresh toplevel, which keeps the page.
-        read_layer(window, object_member(command, "layer"));
-        gboolean in_place = FALSE;
-#ifdef HAVE_WPE_TOPLEVEL_ROLES
-        if (toplevel && WPE_IS_TOPLEVEL_WAYLAND(toplevel) && wpe_toplevel_wayland_is_layer_surface(WPE_TOPLEVEL_WAYLAND(toplevel)) &&
-            window->layer == window->toplevel_layer) {
-            WPEToplevelWayland *shell = WPE_TOPLEVEL_WAYLAND(toplevel);
-            wpe_toplevel_wayland_set_layer_anchor(shell, window->layer_anchor);
-            wpe_toplevel_wayland_set_layer_exclusive_zone(shell, window->layer_exclusive_zone);
-            wpe_toplevel_wayland_set_layer_keyboard_interactivity(shell, window->layer_keyboard);
-            wpe_toplevel_wayland_set_layer_margin(shell, window->layer_margin[0], window->layer_margin[1], window->layer_margin[2], window->layer_margin[3]);
-            in_place = TRUE;
-        }
-#endif
-        if (!in_place && toplevel && window->layer != window->toplevel_layer) {
+    } else if (g_str_equal(kind, "set_shell")) {
+        // The host module applies what it can to its toplevel; otherwise a fresh toplevel, which keeps the page.
+        set_shell(window, object_member(command, "shell"));
+        JsonObject *shell = window->shell ? json_node_get_object(window->shell) : NULL;
+        gboolean in_place = toplevel && window->module_toplevel && shell && module_update_toplevel(toplevel, shell, window->width, window->height);
+        if (toplevel && !in_place && (window->module_toplevel || shell)) {
             detach_toplevel(window);
             attach_toplevel(window);
         }

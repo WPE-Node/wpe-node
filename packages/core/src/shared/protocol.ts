@@ -19,17 +19,13 @@ export interface DisplayInfo {
   is_primary: boolean;
 }
 
-// A window that is part of a desktop shell rather than an app window: a wlr-layer-shell surface on a layer of the
-// screen, anchored to its edges. Compositors without wlr-layer-shell show it as an ordinary window.
-export interface LayerSettings {
-  layer: "background" | "bottom" | "top" | "overlay";
-  anchor?: ("top" | "bottom" | "left" | "right")[];
-  // Space kept clear of other windows along the anchored edge; -1 ignores other surfaces' zones.
-  exclusive_zone?: number;
-  keyboard?: "none" | "exclusive" | "on_demand";
-  // Distance from the top, right, bottom and left edges.
-  margin?: [number, number, number, number];
-}
+// Any JSON value.
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+
+// A window that is part of a desktop shell rather than an app window (a panel, dock or lock screen): settings for the
+// host module the desktop loads into the daemon, which gives the window its role. WPE-Node passes them on unread;
+// without a module that takes them, the window is an ordinary one.
+export type ShellSettings = { [key: string]: Json };
 
 export interface WindowSettings {
   title: string;
@@ -44,7 +40,7 @@ export interface WindowSettings {
   // The bundled preload, run in the page before any of its own scripts.
   preload_source?: string;
   developer_tools?: boolean;
-  layer?: LayerSettings;
+  shell?: ShellSettings;
 }
 
 export interface FileFilter {
@@ -74,8 +70,8 @@ export type WindowCommand =
   | { kind: "set_min_size"; width: number; height: number }
   // Where the window takes the pointer: null for all of it, an empty list for none of it.
   | { kind: "set_input_region"; rects: Rectangle[] | null }
-  // A shell window's layer settings, changed in place; null makes it an ordinary window.
-  | { kind: "set_layer"; layer: LayerSettings | null }
+  // A window's shell settings, for the host module; null makes it an ordinary window.
+  | { kind: "set_shell"; shell: ShellSettings | null }
   | { kind: "reload" }
   | { kind: "open_developer_tools" }
   // An IPC message for the page's ipcRenderer listeners, its arguments encoded by the codec.
@@ -92,7 +88,9 @@ export type HostRequest =
   | { kind: "trash_item"; path: string }
   | { kind: "notify"; title: string; body: string; icon?: string }
   | { kind: "read_clipboard" }
-  | { kind: "write_clipboard"; text: string };
+  | { kind: "write_clipboard"; text: string }
+  // A request for the desktop's host module, answered by it.
+  | { kind: "shell"; request: { [key: string]: Json } };
 
 export type MainMessage =
   | { type: "create_window"; window_id: number; settings: WindowSettings }
@@ -139,7 +137,9 @@ export type HostMessage =
   // A page's request for a URL in a registered scheme; the main process answers with scheme_reply.
   | { type: "scheme_request"; request_id: number; url: string; method: string; headers: [string, string][] }
   | { type: "displays"; displays: DisplayInfo[] }
-  | { type: "system_theme"; system_dark: boolean };
+  | { type: "system_theme"; system_dark: boolean }
+  // What the desktop's host module sends the app.
+  | { type: "shell_event"; event: Json };
 
 // The reply to an ipc_invoke, as the page reads it.
 export type IpcReply = { ok: true; payload: string } | { ok: false; error: string };

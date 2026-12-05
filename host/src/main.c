@@ -21,10 +21,12 @@
 static char *socket_option = NULL;
 static gboolean version_option = FALSE;
 static gboolean stdio_option = FALSE;
+static char *module_option = NULL;
 
 static GOptionEntry option_entries[] = {
     {"socket", 's', 0, G_OPTION_ARG_FILENAME, &socket_option, "Listen on PATH instead of $XDG_RUNTIME_DIR/wpe-node/wpe.sock", "PATH"},
     {"stdio", 0, 0, G_OPTION_ARG_NONE, &stdio_option, "Serve the one app that started this host, over standard input and output", NULL},
+    {"module", 'm', 0, G_OPTION_ARG_FILENAME, &module_option, "Load the host module at PATH, which gives shell windows their roles", "PATH"},
     {"version", 0, 0, G_OPTION_ARG_NONE, &version_option, "Print the version and exit", NULL},
     G_OPTION_ENTRY_NULL,
 };
@@ -84,6 +86,12 @@ int main(int argc, char **argv) {
     else
         g_set_prgname("wpe-node");
     g_set_application_name(stdio_option && app_name && *app_name ? app_name : "WPE-Node");
+
+    // A module that cannot run stops the daemon, rather than leaving a desktop's shell with ordinary windows.
+    if (module_option && !module_load(module_option, &error)) {
+        g_printerr("%s\n", error->message);
+        return 1;
+    }
 
     if (stdio_option) {
         g_autoptr(GMainLoop) loop = g_main_loop_new(NULL, FALSE);

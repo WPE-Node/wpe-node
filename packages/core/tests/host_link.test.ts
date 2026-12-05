@@ -1,3 +1,6 @@
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
@@ -50,6 +53,17 @@ describe("HostLink", () => {
     expect(ready.system_dark).toBe(true);
     expect(answer).toBe(1);
     await expect(failure).rejects.toThrow("No such file");
+    link.stop();
+  });
+
+  it("starts the host with the host module it is given", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-module-"));
+    const log = join(folder, "host.log");
+    const link = spawn_host({ host: fake_host, environment: { ...process.env, FAKE_HOST_LOG: log }, module: "/opt/desktop/shell.so" });
+    await link.ready;
+    const started = (await readFile(log, "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; args?: string[] });
+
+    expect(started.find((line) => line.type === "fake_started")?.args).toEqual(["--stdio", "--module", "/opt/desktop/shell.so"]);
     link.stop();
   });
 

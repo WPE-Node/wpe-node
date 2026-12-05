@@ -1,12 +1,12 @@
 // The electron module as an app's main process imports it, answered by WPE-Node's parts.
 
 import { app } from "./app.ts";
-import { clipboard, dialog, nativeTheme, Notification, powerMonitor, screen, shell } from "./system.ts";
+import { clipboard, dialog, nativeTheme, Notification, powerMonitor, screen, shell, wpeNode } from "./system.ts";
 import { autoUpdater, contentTracing, crashReporter, globalShortcut, inAppPurchase, Menu, MenuItem, nativeImage, NativeImage, safeStorage, systemPreferences, Tray } from "./stubs.ts";
 import { protocol, session } from "./web.ts";
 import { BrowserWindow, ipcMain, WebContents } from "./windows.ts";
 
-export { app, autoUpdater, BrowserWindow, clipboard, contentTracing, crashReporter, dialog, globalShortcut, inAppPurchase, ipcMain, Menu, MenuItem, nativeImage, NativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, Tray, WebContents };
+export { app, autoUpdater, BrowserWindow, clipboard, contentTracing, crashReporter, dialog, globalShortcut, inAppPurchase, ipcMain, Menu, MenuItem, nativeImage, NativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, screen, session, shell, systemPreferences, Tray, WebContents, wpeNode };
 
 export const webContents = {
   getAllWebContents: (): WebContents[] => BrowserWindow.getAllWindows().map((window) => window.webContents),
@@ -39,4 +39,5 @@ export default {
   systemPreferences,
   Tray,
   webContents,
+  wpeNode,
 };

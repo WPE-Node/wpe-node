@@ -92,18 +92,27 @@ describe("BrowserWindow", () => {
     window.destroy();
   });
 
-  it("passes a shell window's layer to the host", async () => {
-    const layer = { layer: "top" as const, anchor: ["top" as const, "left" as const, "right" as const], exclusive_zone: 32, keyboard: "none" as const };
-    const window = new BrowserWindow({ width: 800, height: 32, show: false, wpeNode: { layer } });
+  it("passes a shell window's settings to the host unread", async () => {
+    const shell = { role: "layer", layer: "top", anchor: ["top", "left", "right"], exclusive_zone: 32, nested: { any: [1, null, true] } };
+    const window = new BrowserWindow({ width: 800, height: 32, show: false, wpeNode: { shell } });
     await window.loadURL("about:blank");
     const messages = await host_messages();
-    const created = messages.find((message) => message.type === "create_window" && message.window_id === window.id) as unknown as { settings: { layer: unknown } };
+    const created = messages.find((message) => message.type === "create_window" && message.window_id === window.id) as unknown as { settings: { shell: unknown } };
 
-    expect(created.settings.layer).toEqual(layer);
+    expect(created.settings.shell).toEqual(shell);
     window.destroy();
   });
 
-  it("makes a transparent window, takes input only where its shape is, and changes its layer in place", async () => {
+  it("passes shell requests to the host module and its events back", async () => {
+    const heard = new Promise((resolve) => electron.wpeNode.once("shell-event", resolve));
+    const answer = await electron.wpeNode.shellRequest({ lock: true });
+
+    expect(answer).toEqual({ answered: { lock: true } });
+    expect(await heard).toEqual({ heard: { lock: true } });
+    expect(electron.default.wpeNode).toBe(electron.wpeNode);
+  });
+
+  it("makes a transparent window, takes input only where its shape is, and changes its shell settings", async () => {
     const window = new BrowserWindow({ width: 300, height: 200, show: false, transparent: true });
     await window.loadURL("about:blank");
     window.setShape([{ x: 0, y: 0, width: 100, height: 50 }]);
@@ -111,8 +120,8 @@ describe("BrowserWindow", () => {
     window.setIgnoreMouseEvents(false);
     window.setShape([]);
     window.setBackgroundColor("#80ff0000");
-    window.setWpeNodeLayer({ layer: "overlay", anchor: ["bottom"] });
-    window.setWpeNodeLayer(null);
+    window.setWpeNodeShell({ role: "layer", layer: "overlay" });
+    window.setWpeNodeShell(null);
     await new Promise((resolve) => setTimeout(resolve, 50));
     const messages = await host_messages();
     const created = messages.find((message) => message.type === "create_window" && message.window_id === window.id) as unknown as { settings: { background: string } };
@@ -126,9 +135,9 @@ describe("BrowserWindow", () => {
       { kind: "set_input_region", rects: null },
     ]);
     expect(commands).toContainEqual({ kind: "set_background", color: "#ff000080" });
-    expect(commands.filter((command) => command.kind === "set_layer")).toEqual([
-      { kind: "set_layer", layer: { layer: "overlay", anchor: ["bottom"] } },
-      { kind: "set_layer", layer: null },
+    expect(commands.filter((command) => command.kind === "set_shell")).toEqual([
+      { kind: "set_shell", shell: { role: "layer", layer: "overlay" } },
+      { kind: "set_shell", shell: null },
     ]);
     window.destroy();
   });
