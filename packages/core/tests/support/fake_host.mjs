@@ -53,6 +53,7 @@ function answer(message, send, is_attached) {
       send({ type: "response", request_id: message.request_id, ok: true, result: { service: ":1.42", path: `/org/wpe_node/tray/${tray.id}` } });
       if (tray.title === "click me" && tray.menu.length) {
         send({ type: "tray_event", tray_id: tray.id, kind: "click" });
+        send({ type: "tray_event", tray_id: tray.id, kind: "right_click" });
         send({ type: "tray_event", tray_id: tray.id, kind: "menu_click", item_id: tray.menu[0].id });
       }
       return;

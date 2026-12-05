@@ -3,10 +3,10 @@
 // Usage: node protocol_test.mjs path/to/wpe-node-host
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import assert from "node:assert/strict";
 
@@ -380,13 +380,17 @@ await check("a host started for one app speaks the plain protocol over its stand
 const has_tool = (name) => spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
 if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a StatusNotifierItem with a dbusmenu menu, whose clicks reach the app", async () => {
   const bus_socket = join(root, "bus");
-  const bus = spawn("dbus-daemon", ["--session", "--nofork", "--nopidfile", `--address=unix:path=${bus_socket}`], { stdio: "ignore" });
+  // dbus's own session configuration, since a build sandbox has no /etc/dbus-1.
+  const dbus_daemon = realpathSync(spawnSync("sh", ["-c", "command -v dbus-daemon"], { encoding: "utf8" }).stdout.trim());
+  const config = join(dirname(dirname(dbus_daemon)), "share", "dbus-1", "session.conf");
+  const bus = spawn("dbus-daemon", [`--config-file=${config}`, "--nofork", "--nopidfile", `--address=unix:path=${bus_socket}`], { stdio: ["ignore", "ignore", "inherit"] });
   const own = spawn(host_binary, ["--stdio"], {
     env: { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus_socket}`, WPE_NODE_APP_ID: "tray", WPE_NODE_APP_NAME: "Tray" },
     stdio: ["pipe", "pipe", "inherit"],
   });
   try {
     for (let tries = 0; !existsSync(bus_socket) && tries < 100; tries++) await new Promise((done) => setTimeout(done, 50));
+    assert.ok(existsSync(bus_socket), "the private session bus did not start");
     const messages = [];
     const waiting = [];
     createInterface({ input: own.stdout }).on("line", (line) => {

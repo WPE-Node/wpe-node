@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,9 +49,10 @@ describe("the driver for ordinary desktops", () => {
     const chosen: string[] = [];
     const tray = new Tray(nativeImage.createFromPath("/icons/notes.png"));
     const clicked = new Promise((resolve) => tray.once("click", resolve));
+    const right_clicked = new Promise((resolve) => tray.once("right-click", resolve));
     tray.setContextMenu(Menu.buildFromTemplate([{ label: "Open", click: () => chosen.push("Open") }, { label: "Quit" }]));
     tray.setTitle("click me");
-    await clicked;
+    await Promise.all([clicked, right_clicked]);
     await settle();
     tray.destroy();
     await settle();
@@ -92,6 +93,21 @@ describe("the driver for ordinary desktops", () => {
 
     app.setLoginItemSettings({ openAtLogin: false });
     expect(app.getLoginItemSettings()).toEqual({ openAtLogin: false, args: [] });
+  });
+
+  it("starts a packaged app by its launcher, and reads an entry the user turned off as off", async () => {
+    process.env.WPE_NODE_LAUNCHER = "/opt/Sample App/sample-app";
+    try {
+      app.setLoginItemSettings({ openAtLogin: true });
+      expect(await readFile(autostart_file(), "utf8")).toMatch(/^Exec="\/opt\/Sample App\/sample-app"$/m);
+      expect(app.getLoginItemSettings()).toEqual({ openAtLogin: true, args: [] });
+
+      await writeFile(autostart_file(), `${await readFile(autostart_file(), "utf8")}Hidden=true\n`);
+      expect(app.getLoginItemSettings().openAtLogin).toBe(false);
+    } finally {
+      delete process.env.WPE_NODE_LAUNCHER;
+      app.setLoginItemSettings({ openAtLogin: false });
+    }
   });
 
   it("tells a notification it closed when the app closes it", () => {
