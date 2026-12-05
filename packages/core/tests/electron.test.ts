@@ -303,3 +303,14 @@ describe("inert parts", () => {
     window.destroy();
   });
 });
+
+describe("single instance socket", () => {
+  it("lives in the runtime folder, or in a short folder of the user's when that path is too long for a socket", async () => {
+    const { lock_socket_path } = await import("../src/node/app.ts");
+    const short = lock_socket_path("/home/someone/.config/notes", "/run/user/1000", "/tmp", 1000);
+    expect(short).toMatch(/^\/run\/user\/1000\/wpe-node\/[0-9a-f]{16}\.sock$/);
+    const long = lock_socket_path("/home/someone/.config/notes", `/run/${"x".repeat(120)}`, "/tmp", 1000);
+    expect(long).toMatch(/^\/tmp\/wpe-node-1000\/[0-9a-f]{16}\.sock$/);
+    expect(long.slice(-21)).toBe(short.slice(-21));
+  });
+});

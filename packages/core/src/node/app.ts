@@ -89,9 +89,20 @@ let lock_server: Server | null = null;
 let lock_file: string | null = null;
 let pending_handoff: Promise<void> | null = null;
 
+// The longest path a Unix socket can be bound to on Linux.
+const longest_socket_path = 107;
+
+// Where the copy that runs first listens for later launches. A runtime folder whose path is too long for a socket gives
+// way to a short folder of this user's in the temporary folder, which every launch picks alike.
+export function lock_socket_path(user_data: string, runtime_dir: string | undefined, temporary: string, user: number): string {
+  const name = `${createHash("sha256").update(user_data).digest("hex").slice(0, 16)}.sock`;
+  const preferred = join(runtime_dir ?? temporary, "wpe-node", name);
+  return Buffer.byteLength(preferred) <= longest_socket_path ? preferred : join(temporary, `wpe-node-${user}`, name);
+}
+
 function lock_paths(): { lock_file: string; socket: string } {
   const user_data = get_path("userData");
-  return { lock_file: join(user_data, "WPE-NodeLock"), socket: join(process.env.XDG_RUNTIME_DIR ?? tmpdir(), "wpe-node", `${createHash("sha256").update(user_data).digest("hex").slice(0, 16)}.sock`) };
+  return { lock_file: join(user_data, "WPE-NodeLock"), socket: lock_socket_path(user_data, process.env.XDG_RUNTIME_DIR, tmpdir(), process.getuid?.() ?? 0) };
 }
 
 function is_running(pid: number): boolean {
@@ -113,7 +124,7 @@ function hand_over(socket: string, argv: string[], additional_data: unknown): vo
 }
 
 function listen_for_launches(socket: string): void {
-  mkdirSync(dirname(socket), { recursive: true });
+  mkdirSync(dirname(socket), { recursive: true, mode: 0o700 });
   rmSync(socket, { force: true });
   lock_server = createServer((connection) => {
     let text = "";
@@ -127,6 +138,8 @@ function listen_for_launches(socket: string): void {
       }
     });
   });
+  // The lock file alone still keeps one copy; without the socket, later launches cannot hand their command lines over.
+  lock_server.on("error", (error: Error) => console.warn(`wpe-node: later launches cannot reach this app: ${error.message}`));
   lock_server.listen(socket);
   lock_server.unref();
 }
