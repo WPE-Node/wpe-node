@@ -58,6 +58,14 @@ export async function run_app(arguments_given: string[]): Promise<void> {
   await import(pathToFileURL(entry.main).href);
 }
 
+// The command hands the app to a running WPE-Node host when there is one, and runs it on its own otherwise.
+async function launch_app(arguments_given: string[]): Promise<void> {
+  const { hand_to_host, launch_for } = await import("./handoff.ts");
+  const code = await hand_to_host(launch_for(arguments_given, process.env, process.cwd()), process.env);
+  if (code !== null) process.exit(code);
+  await run_app(arguments_given);
+}
+
 // `wpe-node --bundle <app or preload>...` bundles preloads at build time beside each preload, so a phone never bundles at startup;
 // `--bundle-into <folder>` puts them in a folder of their own instead, for a package that cannot write beside the app.
 async function bundle_preloads(targets: string[], into?: string): Promise<void> {
@@ -77,7 +85,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
       ? bundle_preloads(arguments_given.slice(1))
       : arguments_given[0] === "--bundle-into"
         ? bundle_preloads(arguments_given.slice(2), arguments_given[1])
-        : run_app(arguments_given);
+        : launch_app(arguments_given);
   run.catch((error: unknown) => {
     console.error(error);
     process.exit(1);
