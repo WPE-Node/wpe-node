@@ -171,6 +171,13 @@ void desktop_start(void) {
     WPEDisplay *display = wpe_display_get_default();
     g_debug("WPE display: %s", display ? G_OBJECT_TYPE_NAME(display) : "none");
     if (display) {
+        // A view would otherwise get a toplevel of WPE's own the moment it is made, which the compositor sees open and
+        // close (with the process's app id, not the app's) before the window's own toplevel, or layer surface, replaces it.
+        WPESettings *settings = wpe_display_get_settings(display);
+        g_autoptr(GError) error = NULL;
+        if (settings && !wpe_settings_set_boolean(settings, WPE_SETTING_CREATE_VIEWS_WITH_A_TOPLEVEL, FALSE,
+                                                  WPE_SETTINGS_SOURCE_APPLICATION, &error))
+            g_warning("Could not stop WPE making a toplevel per view: %s", error->message);
         g_signal_connect(display, "screen-added", G_CALLBACK(on_screens_changed), NULL);
         g_signal_connect(display, "screen-removed", G_CALLBACK(on_screens_changed), NULL);
     }

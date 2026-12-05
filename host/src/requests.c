@@ -401,8 +401,8 @@ static void message_box(Pending *pending, JsonObject *request) {
     box->view = WEBKIT_WEB_VIEW(g_object_ref_sink(g_object_new(WEBKIT_TYPE_WEB_VIEW, "network-session", box_network,
                                                                "user-content-manager", box->content, NULL)));
     g_signal_connect(box->view, "web-process-terminated", G_CALLBACK(on_box_gone), box);
-    // A toplevel of its own, set after the view exists: WPE maps a view when its toplevel is set, while one made with
-    // the view waits for a screen it may never be given.
+    // A toplevel of its own, set after the view exists, since WPE maps a view when its toplevel is set (views are made
+    // without one; see desktop_start).
     WPEView *view = webkit_web_view_get_wpe_view(box->view);
     if (view) {
         g_signal_connect(view, "closed", G_CALLBACK(on_box_closed), box);
