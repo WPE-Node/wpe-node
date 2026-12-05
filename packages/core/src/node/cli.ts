@@ -47,9 +47,9 @@ export interface RunOptions {
 // Makes cwd the app's working directory. A worker cannot change the process's, so there only process.cwd() answers
 // with it: path.resolve, the app's own arguments and second-instance's workingDirectory follow it, while a relative
 // path passed to fs straight still reaches the process's.
-export function use_working_directory(cwd: string): void {
+export function use_working_directory(cwd: string, main_thread = isMainThread): void {
   const folder = resolve(cwd);
-  if (isMainThread) process.chdir(folder);
+  if (main_thread) process.chdir(folder);
   else process.cwd = () => folder;
 }
 

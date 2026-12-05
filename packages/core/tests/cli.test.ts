@@ -103,4 +103,17 @@ describe("an app's working directory", () => {
       process.chdir(before);
     }
   });
+
+  it("answers process.cwd() with it where the process's cannot change", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-cwd-"));
+    const before = process.cwd();
+    const original = process.cwd;
+    try {
+      use_working_directory(folder, false);
+      expect(process.cwd()).toBe(folder);
+      expect(original.call(process)).toBe(before);
+    } finally {
+      process.cwd = original;
+    }
+  });
 });
