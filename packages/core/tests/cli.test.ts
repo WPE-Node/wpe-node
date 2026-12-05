@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 
-import { find_app } from "../src/node/cli.ts";
+import { find_app, use_working_directory } from "../src/node/cli.ts";
 
 const run = promisify(execFile);
 const cli = new URL("../src/node/cli.ts", import.meta.url).pathname;
@@ -95,8 +95,12 @@ describe("an app's working directory", () => {
 
   it("is changed for the whole process in the main thread", async () => {
     const folder = await mkdtemp(join(tmpdir(), "wpe-node-cwd-"));
-    const script = `import { use_working_directory } from ${JSON.stringify(cli)}; use_working_directory(${JSON.stringify(folder)}); console.log(process.cwd());`;
-    const { stdout } = await run(process.execPath, ["--input-type=module", "-e", script]);
-    expect(stdout.trim()).toBe(folder);
+    const before = process.cwd();
+    try {
+      use_working_directory(folder);
+      expect(process.cwd()).toBe(folder);
+    } finally {
+      process.chdir(before);
+    }
   });
 });
