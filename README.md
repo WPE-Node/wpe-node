@@ -113,6 +113,8 @@ use_backend(shared_backend(shared, (code) => process.exit(code)));
   (`$XDG_DATA_HOME/<app id>` and `$XDG_CACHE_HOME/<app id>`), so an app keeps its storage whichever way it runs.
 - An app that quits leaves the host to the others. Stopping the host closes every app's windows.
 - The electron module cannot tell a shared host from one of its own: both speak the same protocol.
+- An app runner can follow its apps through `SharedHost`'s events: `app-attached` (id, name), `app-detached` (id) and
+  `exit` (code, signal) when the host is gone.
 
 An app's main code can run in a worker of the process that owns the shared host. The process attaches the app with
 `shared.connect(id, name)` and relays it over a `MessagePort` with `serve_port`; in the worker, `worker_backend(port)`

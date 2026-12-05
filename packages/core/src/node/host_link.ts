@@ -185,7 +185,10 @@ interface AttachedApp {
 // gets a link that speaks the same protocol as a host of its own, so the electron module cannot tell the two apart.
 // The host is either started here, as a desktop that runs many apps does, or the daemon already listening on its
 // socket.
-export class SharedHost {
+//
+// Events, for an app runner keeping track of its apps: `app-attached` (app id, name) as an app's session starts,
+// `app-detached` (app id) as one ends, and `exit` (code, signal) when the host is gone, taking every app's windows.
+export class SharedHost extends EventEmitter {
   readonly ready: Promise<void>;
   #connection: HostConnection;
   #apps = new Map<string, AttachedApp>();
@@ -196,6 +199,7 @@ export class SharedHost {
   // Uses a connection to a host that is already running; it is ready once connected.
   constructor(options: { connection: HostConnection; connected: Promise<void> });
   constructor(options: SpawnHostOptions | { connection: HostConnection; connected: Promise<void> }) {
+    super();
     const started = "host" in options;
     this.#connection = started ? own_host_connection(options) : options.connection;
     let is_ready = false;
@@ -236,6 +240,7 @@ export class SharedHost {
       this.#exit = { code, signal };
       for (const app of this.#apps.values()) close_app(app, code, signal);
       this.#apps.clear();
+      this.emit("exit", code, signal);
     });
   }
 
@@ -256,6 +261,7 @@ export class SharedHost {
         this.#apps.delete(app_id);
         this.#write({ detach: app_id });
         close_app(app, 0, null);
+        this.emit("app-detached", app_id);
       },
       on_line: (listener) => void app.line_listeners.push(listener),
       on_close: (listener) => void app.close_listeners.push(listener),
@@ -266,6 +272,7 @@ export class SharedHost {
       queueMicrotask(() => close_app(app, code, signal));
     } else {
       this.#write({ attach: { app: app_id, name } });
+      this.emit("app-attached", app_id, name);
     }
     return connection;
   }
