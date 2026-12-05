@@ -119,8 +119,10 @@ use_backend(shared_backend(shared, (code) => process.exit(code)));
 An app's main code can run in a worker of the process that owns the shared host. The process attaches the app with
 `shared.connect(id, name)` and relays it over a `MessagePort` with `serve_port`; in the worker, `worker_backend(port)`
 from `wpe-node/worker` links to the host through that port, and `run_app` from
-`wpe-node/cli` starts the app as the `wpe-node` command does. Quitting such an app ends its worker
-alone.
+`wpe-node/cli` starts the app as the `wpe-node` command does. `run_app(args, { cwd })` gives it the folder it was
+launched from (a hand-off's `cwd`): in a worker, `process.cwd()`, `path.resolve` and second-instance's
+`workingDirectory` follow it, though a relative path passed to `fs` straight still reaches the process's own.
+Quitting such an app ends its worker alone.
 
 ## Packaging with Nix
 
