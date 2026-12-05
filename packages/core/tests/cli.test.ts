@@ -125,11 +125,13 @@ describe("the compile cache", () => {
     expect(compile_cache_folder({ WPE_NODE_COMPILE_CACHE: "0", NODE_COMPILE_CACHE: "/var/cache/apps" })).toBeNull();
   });
 
+  // Vitest turns the cache off (NODE_DISABLE_COMPILE_CACHE) while it measures coverage, as it does in CI.
   it("is turned on for the process", async () => {
     const folder = await mkdtemp(join(tmpdir(), "wpe-node-cache-"));
     const script = `import module from "node:module"; import { use_compile_cache } from ${JSON.stringify(cli)};
       use_compile_cache({ NODE_COMPILE_CACHE: ${JSON.stringify(folder)} }); console.log(module.getCompileCacheDir?.() ?? "");`;
-    const { stdout } = await run(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, NODE_COMPILE_CACHE: "" } });
+    const { NODE_COMPILE_CACHE: _cache, NODE_DISABLE_COMPILE_CACHE: _disabled, ...environment } = process.env;
+    const { stdout } = await run(process.execPath, ["--input-type=module", "-e", script], { env: environment });
     expect(stdout.trim().startsWith(folder)).toBe(true);
   });
 });
