@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 
-import { find_app, use_working_directory } from "../src/node/cli.ts";
+import { compile_cache_folder, find_app, use_compile_cache, use_working_directory } from "../src/node/cli.ts";
 
 const run = promisify(execFile);
 const cli = new URL("../src/node/cli.ts", import.meta.url).pathname;
@@ -115,5 +115,25 @@ describe("an app's working directory", () => {
     } finally {
       process.cwd = original;
     }
+  });
+});
+
+describe("the compile cache", () => {
+  it("is in the folder given, or under the cache folder, or off when asked", () => {
+    expect(compile_cache_folder({ NODE_COMPILE_CACHE: "/var/cache/apps" })).toBe("/var/cache/apps");
+    expect(compile_cache_folder({ XDG_CACHE_HOME: "/home/someone/.cache" })).toBe("/home/someone/.cache/wpe-node/compile-cache");
+    expect(compile_cache_folder({ WPE_NODE_COMPILE_CACHE: "0", NODE_COMPILE_CACHE: "/var/cache/apps" })).toBeNull();
+    // Turned off, it leaves this process's cache alone.
+    expect(() => use_compile_cache({ WPE_NODE_COMPILE_CACHE: "0" })).not.toThrow();
+  });
+
+  // Vitest turns the cache off (NODE_DISABLE_COMPILE_CACHE) while it measures coverage, as it does in CI.
+  it("is turned on for the process", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-cache-"));
+    const script = `import module from "node:module"; import { use_compile_cache } from ${JSON.stringify(cli)};
+      use_compile_cache({ NODE_COMPILE_CACHE: ${JSON.stringify(folder)} }); console.log(module.getCompileCacheDir?.() ?? "");`;
+    const { NODE_COMPILE_CACHE: _cache, NODE_DISABLE_COMPILE_CACHE: _disabled, ...environment } = process.env;
+    const { stdout } = await run(process.execPath, ["--input-type=module", "-e", script], { env: environment });
+    expect(stdout.trim().startsWith(folder)).toBe(true);
   });
 });
