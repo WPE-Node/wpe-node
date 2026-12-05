@@ -33,6 +33,7 @@ endif
 
 host = executable('wpe-node-host',
   'src/main.c', 'src/server.c', 'src/protocol.c', 'src/window.c', 'src/requests.c', 'src/schemes.c', 'src/desktop.c',
+  'src/tray.c', 'src/power.c',
   c_args: c_args,
   dependencies: dependencies,
   install: true)

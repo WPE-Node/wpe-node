@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { DisplayInfo, HostMessage, MainMessage } from "../shared/protocol.ts";
+import type { DisplayInfo, HostMessage, MainMessage, PowerState } from "../shared/protocol.ts";
 import { daemon_socket_path, host_environment, join_daemon_or_spawn, rendering_mode, spawn_host, type HostLink, type RenderingMode, type SharedHost } from "./host_link.ts";
 
 // The desktop's platform driver, which a desktop installs before its apps start (driver.ts).
@@ -94,6 +94,8 @@ export const runtime_events = new EventEmitter();
 export const host_state = {
   displays: [] as DisplayInfo[],
   system_dark: false,
+  // Mains power, unlocked and never idle until a host says otherwise.
+  power: { on_battery: false, locked: false, idle: false, idle_since_us: 0 } as PowerState,
   rendering: rendering_mode(process.env.WPE_NODE_RENDERING) as RenderingMode,
 };
 
@@ -121,11 +123,16 @@ export function host(): HostLink {
       mark("window host ready");
       host_state.displays = ready.displays;
       host_state.system_dark = ready.system_dark;
+      if (ready.power) host_state.power = ready.power;
     },
     () => undefined,
   );
   link.on("message", (message: HostMessage) => {
     if (message.type === "displays") host_state.displays = message.displays;
+    if (message.type === "power_state") {
+      const { type: _type, ...power } = message;
+      host_state.power = power;
+    }
     if (message.type === "system_theme") host_state.system_dark = message.system_dark;
     runtime_events.emit("host_message", message);
   });

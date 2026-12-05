@@ -174,3 +174,15 @@ void set_session_theme(Session *session, ThemeSource theme);
 // The app whose window was focused last decides the light or dark look, which WPE keeps for the whole process.
 void follow_focus(Session *session);
 void forget_session_theme(Session *session);
+
+// ============================================================================
+// The desktop's tray and power (tray.c, power.c)
+// ============================================================================
+
+JsonNode *set_tray(Session *session, JsonObject *spec, GError **error);
+void remove_tray(Session *session, gint64 id);
+void trays_session_ended(Session *session);
+
+void power_start(void);
+// The power state's members (on_battery, locked, idle, idle_since_us), added to a message being built.
+void add_power_state(JsonBuilder *builder);

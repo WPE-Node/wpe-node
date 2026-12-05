@@ -8,7 +8,7 @@ import { createConnection, createServer, type Server } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { driver } from "./driver.ts";
+import { part } from "./desktop.ts";
 import { app_info, has_host, host, host_state, process_control, runtime_events, stop_host } from "./runtime.ts";
 import { BrowserWindow, preventable } from "./windows.ts";
 
@@ -386,17 +386,16 @@ export class App extends EventEmitter {
     return false;
   }
 
-  // Starting at login is the desktop's platform driver's to arrange; without one, the app never starts at login.
+  // Starting at login is the desktop's to arrange: an XDG autostart entry on ordinary desktops.
   setLoginItemSettings(settings: { openAtLogin?: boolean; args?: string[] }): void {
-    const login_items = driver().login_items;
-    if (!login_items) return;
+    const login_items = part("login_items");
     const current = login_items.get();
     login_items.set({ open_at_login: settings.openAtLogin ?? current.open_at_login, args: settings.args ?? current.args });
   }
 
   getLoginItemSettings(): { openAtLogin: boolean; args: string[] } {
-    const settings = driver().login_items?.get();
-    return { openAtLogin: settings?.open_at_login ?? false, args: settings?.args ?? [] };
+    const settings = part("login_items").get();
+    return { openAtLogin: settings.open_at_login, args: settings.args };
   }
 
   setBadgeCount(): boolean {
