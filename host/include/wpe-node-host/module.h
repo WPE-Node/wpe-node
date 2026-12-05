@@ -46,6 +46,9 @@ struct _WpeNodeHostModule {
     // Applies new `shell` settings, or a new size, to a toplevel create_toplevel made. FALSE has the daemon replace the
     // toplevel with a new one from create_toplevel, or an ordinary one when shell is NULL; the page stays.
     gboolean (*update_toplevel)(WpeNodeHostModule *module, WPEToplevel *toplevel, JsonObject *shell, int width, int height);
+    // The daemon is about to drop a toplevel create_toplevel made (the window hides or closes): the module ends its
+    // surface's role now, since WPE takes the page off the surface next, which some roles do not allow.
+    void (*release_toplevel)(WpeNodeHostModule *module, WPEToplevel *toplevel);
     // Answers an app's `wpeNode.shellRequest(request)`: a result (taken; NULL for none), or NULL with error set.
     JsonNode *(*request)(WpeNodeHostModule *module, const char *app_id, JsonObject *request, GError **error);
     // An app's session ended, so whatever the module holds for it can go.

@@ -225,7 +225,9 @@ static void attach_toplevel(Window *window) {
     if (window->title)
         wpe_toplevel_set_title(toplevel, window->title);
     wpe_view_set_toplevel(view, toplevel);
-    apply_input_region(window);
+    // Committed only for a window with a region of its own: some roles forbid a commit before their first configure.
+    if (window->input_region)
+        apply_input_region(window);
     if (window->fullscreen)
         wpe_toplevel_fullscreen(toplevel);
     else if (window->maximized)
@@ -240,8 +242,11 @@ static void detach_toplevel(Window *window) {
         return;
     int width = window->width, height = window->height;
     // A new view has no toplevel yet (see desktop_start), and is given its size here all the same.
-    if (wpe_view_get_toplevel(view))
+    if (wpe_view_get_toplevel(view)) {
+        if (window->module_toplevel)
+            module_release_toplevel(wpe_view_get_toplevel(view));
         wpe_view_set_toplevel(view, NULL);
+    }
     if (width > 0 && height > 0)
         wpe_view_resized(view, width, height);
 }
@@ -358,6 +363,8 @@ void window_close(Window *window, gboolean announce) {
     WPEView *view = wpe_view_of(window);
     if (view) {
         g_signal_handlers_disconnect_by_data(view, window);
+        if (window->module_toplevel && wpe_view_get_toplevel(view))
+            module_release_toplevel(wpe_view_get_toplevel(view));
         wpe_view_set_toplevel(view, NULL);
     }
     g_signal_handlers_disconnect_by_data(window->view, window);

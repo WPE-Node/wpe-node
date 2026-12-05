@@ -183,6 +183,8 @@ gboolean module_loaded(void);
 WPEToplevel *module_create_toplevel(WPEDisplay *display, const char *app_id, JsonObject *shell, int width, int height);
 // FALSE when the toplevel has to be made again.
 gboolean module_update_toplevel(WPEToplevel *toplevel, JsonObject *shell, int width, int height);
+// Before the daemon drops a toplevel the module made.
+void module_release_toplevel(WPEToplevel *toplevel);
 JsonNode *module_request(const char *app_id, JsonObject *request, GError **error);
 void module_app_detached(const char *app_id);
 

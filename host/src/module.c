@@ -93,6 +93,11 @@ gboolean module_update_toplevel(WPEToplevel *toplevel, JsonObject *shell, int wi
     return loaded.update_toplevel(&loaded, toplevel, shell, width, height);
 }
 
+void module_release_toplevel(WPEToplevel *toplevel) {
+    if (has_module && loaded.release_toplevel)
+        loaded.release_toplevel(&loaded, toplevel);
+}
+
 JsonNode *module_request(const char *app_id, JsonObject *request, GError **error) {
     if (!has_module || !loaded.request) {
         g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "No shell module is loaded in this host");
