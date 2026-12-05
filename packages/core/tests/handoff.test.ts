@@ -45,8 +45,8 @@ const app_launch: Launch = { v: 1, target: "./app", args: ["--flag"], cwd: "/som
 
 describe("what the launcher hands over", () => {
   it("names a folder app by its first argument", () => {
-    expect(launch_for(["./app", "--flag"], {}, "/somewhere")).toEqual(app_launch);
-    expect(launch_for([], {}, "/somewhere")).toEqual({ v: 1, target: ".", args: [], cwd: "/somewhere" });
+    expect(launch_for(["./app", "--flag"], {}, "/somewhere")).toEqual({ ...app_launch, env: {} });
+    expect(launch_for([], {}, "/somewhere")).toEqual({ v: 1, target: ".", args: [], cwd: "/somewhere", env: {} });
   });
 
   it("names a packaged app by its launcher, with every argument the app's own", () => {
@@ -56,7 +56,13 @@ describe("what the launcher hands over", () => {
       target: "/pkg/bin/app",
       args: ["--flag"],
       cwd: "/here",
+      env: environment,
     });
+  });
+
+  it("carries the launcher's environment, its string values only", () => {
+    const environment = { LANG: "en_GB.UTF-8", NOTES_PROFILE: "work", UNSET: undefined };
+    expect(launch_for(["./app"], environment, "/here").env).toEqual({ LANG: "en_GB.UTF-8", NOTES_PROFILE: "work" });
   });
 
   it("finds the app runner's socket in the runtime folder", () => {

@@ -13,6 +13,9 @@ export interface Launch {
   target: string;
   args: string[];
   cwd: string;
+  // The launcher's environment, so an app the runner takes starts from the variables it was launched with; a runner
+  // may keep its own values for some, such as the display's.
+  env?: Record<string, string>;
 }
 
 export type Reply =
@@ -30,10 +33,11 @@ export function socket_path(environment: NodeJS.ProcessEnv): string | null {
 // What the launcher hands over for its arguments: a packaged app is named by its launcher, which the runner resolves
 // to the app the same way, and otherwise the first argument is the app.
 export function launch_for(arguments_given: string[], environment: NodeJS.ProcessEnv, cwd: string): Launch {
+  const env = Object.fromEntries(Object.entries(environment).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   if (environment.WPE_NODE_PACKAGED_APP && environment.WPE_NODE_LAUNCHER)
-    return { v: 1, target: environment.WPE_NODE_LAUNCHER, args: arguments_given, cwd };
+    return { v: 1, target: environment.WPE_NODE_LAUNCHER, args: arguments_given, cwd, env };
   const [target = ".", ...args] = arguments_given;
-  return { v: 1, target, args, cwd };
+  return { v: 1, target, args, cwd, env };
 }
 
 // Asks the app runner to run the app. Resolves to the app's exit code once it ends there, or to null when the app
