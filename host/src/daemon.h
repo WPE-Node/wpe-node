@@ -186,3 +186,6 @@ void trays_session_ended(Session *session);
 void power_start(void);
 // The power state's members (on_battery, locked, idle, idle_since_us), added to a message being built.
 void add_power_state(JsonBuilder *builder);
+
+// Forgets the session's notifications, so the desktop's later word of them goes nowhere (requests.c).
+void notifications_session_ended(Session *session);

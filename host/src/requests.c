@@ -11,6 +11,7 @@ typedef struct {
     Session *session;
     gint64 request_id;
     char *path;          // show_item_in_folder: the item, for the fallback
+    gint64 app_id;       // notify: the app's id for the notification, or -1
     guint signal_id;     // a portal request: its Response subscription
     GDBusConnection *bus;
 } Pending;
@@ -108,6 +109,81 @@ static void show_item_in_folder(Pending *pending, const char *path) {
 // Notifications
 // ============================================================================
 
+// The desktop's notification service (org.freedesktop.Notifications). An app's notification is known by the app's own id;
+// the desktop gives each its own, and tells of clicks, buttons and closing by that, which reach the app as
+// `notification_event`s: `clicked`, `action` with the button's index, `closed`.
+
+#define NOTIFICATIONS "org.freedesktop.Notifications"
+
+typedef struct {
+    Session *session; // borrowed; dropped as the session ends
+    gint64 id;        // the app's id for it
+} Shown;
+
+static GDBusConnection *notification_bus; // kept, so its signal subscriptions stay
+static GHashTable *shown;                 // the desktop's id -> Shown*
+
+static void send_notification_event(Shown *notification, const char *kind, gint64 index) {
+    JsonBuilder *builder = begin_message("notification_event");
+    json_builder_set_member_name(builder, "id");
+    json_builder_add_int_value(builder, notification->id);
+    json_builder_set_member_name(builder, "kind");
+    json_builder_add_string_value(builder, kind);
+    if (index >= 0) {
+        json_builder_set_member_name(builder, "index");
+        json_builder_add_int_value(builder, index);
+    }
+    send_to_app(notification->session, finish_message(builder));
+}
+
+static void on_notification_signal(GDBusConnection *bus, const char *sender, const char *path, const char *interface, const char *signal,
+                                   GVariant *parameters, gpointer data) {
+    (void)bus, (void)sender, (void)path, (void)interface, (void)data;
+    guint32 desktop_id = 0;
+    if (g_str_equal(signal, "ActionInvoked") && g_variant_is_of_type(parameters, G_VARIANT_TYPE("(us)"))) {
+        const char *key = NULL;
+        g_variant_get(parameters, "(u&s)", &desktop_id, &key);
+        Shown *notification = g_hash_table_lookup(shown, GUINT_TO_POINTER(desktop_id));
+        if (!notification)
+            return;
+        // The body itself is the "default" action; a button's key is its index.
+        if (g_str_equal(key, "default"))
+            send_notification_event(notification, "clicked", -1);
+        else
+            send_notification_event(notification, "action", g_ascii_strtoll(key, NULL, 10));
+    } else if (g_str_equal(signal, "NotificationClosed") && g_variant_is_of_type(parameters, G_VARIANT_TYPE("(uu)"))) {
+        g_variant_get(parameters, "(uu)", &desktop_id, NULL);
+        Shown *notification = g_hash_table_lookup(shown, GUINT_TO_POINTER(desktop_id));
+        if (!notification)
+            return;
+        send_notification_event(notification, "closed", -1);
+        g_hash_table_remove(shown, GUINT_TO_POINTER(desktop_id));
+    }
+}
+
+static GDBusConnection *notifications_bus(GError **error) {
+    if (notification_bus)
+        return notification_bus;
+    notification_bus = session_bus(error);
+    if (!notification_bus)
+        return NULL;
+    shown = g_hash_table_new_full(g_direct_hash, g_direct_equal, NULL, g_free);
+    g_dbus_connection_signal_subscribe(notification_bus, NULL, NOTIFICATIONS, NULL, "/org/freedesktop/Notifications", NULL, G_DBUS_SIGNAL_FLAGS_NONE,
+                                       on_notification_signal, NULL, NULL);
+    return notification_bus;
+}
+
+void notifications_session_ended(Session *session) {
+    if (!shown)
+        return;
+    GHashTableIter iter;
+    gpointer value;
+    g_hash_table_iter_init(&iter, shown);
+    while (g_hash_table_iter_next(&iter, NULL, &value))
+        if (((Shown *)value)->session == session)
+            g_hash_table_iter_remove(&iter);
+}
+
 static void on_notified(GObject *source, GAsyncResult *result, gpointer data) {
     g_autoptr(Pending) pending = data;
     g_autoptr(GError) error = NULL;
@@ -116,29 +192,74 @@ static void on_notified(GObject *source, GAsyncResult *result, gpointer data) {
         answer(pending, NULL, error->message);
         return;
     }
-    guint32 id = 0;
-    g_variant_get(reply, "(u)", &id);
+    guint32 desktop_id = 0;
+    g_variant_get(reply, "(u)", &desktop_id);
+    // An app's id for it, when it gave one, so its clicks and closing reach it; the session may have ended meanwhile.
+    if (pending->app_id >= 0 && pending->session->connection) {
+        Shown *notification = g_new0(Shown, 1);
+        notification->session = pending->session;
+        notification->id = pending->app_id;
+        g_hash_table_replace(shown, GUINT_TO_POINTER(desktop_id), notification);
+    }
     JsonNode *node = json_node_new(JSON_NODE_VALUE);
-    json_node_set_int(node, id);
+    json_node_set_int(node, desktop_id);
     answer(pending, node, NULL);
 }
 
+// `{ id?, title, body, icon?, urgency?, silent?, actions? }`: buttons by their text, urgency "low", "normal" or "critical".
 static void notify(Pending *pending, JsonObject *request) {
     g_autoptr(GError) error = NULL;
-    g_autoptr(GDBusConnection) bus = session_bus(&error);
+    GDBusConnection *bus = notifications_bus(&error);
     if (!bus) {
         answer(pending, NULL, error->message);
         pending_free(pending);
         return;
     }
     const char *icon = string_member(request, "icon"), *title = string_member(request, "title"), *body = string_member(request, "body");
+    pending->app_id = int_member(request, "id", -1);
     GVariantBuilder actions, hints;
     g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
     g_variant_builder_init(&hints, G_VARIANT_TYPE("a{sv}"));
-    g_dbus_connection_call(bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+    // A click on the notification itself, then each button, keyed by its index.
+    g_variant_builder_add(&actions, "s", "default");
+    g_variant_builder_add(&actions, "s", "");
+    JsonArray *buttons = array_member(request, "actions");
+    for (guint index = 0; buttons && index < json_array_get_length(buttons); index++) {
+        JsonNode *button = json_array_get_element(buttons, index);
+        if (!JSON_NODE_HOLDS_VALUE(button) || json_node_get_value_type(button) != G_TYPE_STRING)
+            continue;
+        g_autofree char *key = g_strdup_printf("%u", index);
+        g_variant_builder_add(&actions, "s", key);
+        g_variant_builder_add(&actions, "s", json_node_get_string(button));
+    }
+    const char *urgency = string_member(request, "urgency");
+    guchar level = g_strcmp0(urgency, "low") == 0 ? 0 : g_strcmp0(urgency, "critical") == 0 ? 2 : 1;
+    g_variant_builder_add(&hints, "{sv}", "urgency", g_variant_new_byte(level));
+    if (bool_member(request, "silent", FALSE))
+        g_variant_builder_add(&hints, "{sv}", "suppress-sound", g_variant_new_boolean(TRUE));
+    // The desktop file it belongs to, which desktops use for its icon and settings: the app's id.
+    g_variant_builder_add(&hints, "{sv}", "desktop-entry", g_variant_new_string(pending->session->app ? pending->session->app : g_get_prgname()));
+    g_dbus_connection_call(bus, NOTIFICATIONS, "/org/freedesktop/Notifications", NOTIFICATIONS, "Notify",
                            g_variant_new("(susssasa{sv}i)", pending->session->name, 0, icon ? icon : "", title ? title : "", body ? body : "",
                                          &actions, &hints, -1),
                            G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, on_notified, pending);
+}
+
+// Closes the app's notification with this id; the desktop then tells it closed.
+static void close_notification(Session *session, gint64 id) {
+    if (!shown)
+        return;
+    GHashTableIter iter;
+    gpointer key, value;
+    g_hash_table_iter_init(&iter, shown);
+    while (g_hash_table_iter_next(&iter, &key, &value)) {
+        Shown *notification = value;
+        if (notification->session == session && notification->id == id) {
+            g_dbus_connection_call(notification_bus, NOTIFICATIONS, "/org/freedesktop/Notifications", NOTIFICATIONS, "CloseNotification",
+                                   g_variant_new("(u)", GPOINTER_TO_UINT(key)), NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL, NULL);
+            return;
+        }
+    }
 }
 
 // ============================================================================
@@ -455,6 +576,11 @@ void handle_request(Session *session, JsonObject *message) {
     }
     if (g_str_equal(kind, "remove_tray")) {
         remove_tray(session, int_member(request, "id", -1));
+        send_response(session, request_id, null_node(), NULL);
+        return;
+    }
+    if (g_str_equal(kind, "close_notification")) {
+        close_notification(session, int_member(request, "id", -1));
         send_response(session, request_id, null_node(), NULL);
         return;
     }

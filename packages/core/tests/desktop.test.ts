@@ -127,12 +127,20 @@ describe("the driver for ordinary desktops", () => {
     }
   });
 
-  it("tells a notification it closed when the app closes it", () => {
-    const notification = new Notification({ title: "Hi" });
-    const closed: boolean[] = [];
-    notification.on("close", () => closed.push(true));
+  it("shows a notification with its buttons, hears its click and button, and closes it", async () => {
+    const notification = new Notification({ title: "click me", body: "Pay rent", urgency: "critical", silent: true, actions: [{ type: "button", text: "Open" }, { type: "button", text: "Snooze" }] });
+    const shown = new Promise((resolve) => notification.once("show", resolve));
+    const clicked = new Promise((resolve) => notification.once("click", resolve));
+    const action = new Promise((resolve) => notification.once("action", (_event, index) => resolve(index)));
+    const closed = new Promise((resolve) => notification.once("close", resolve));
     notification.show();
+    await Promise.all([shown, clicked]);
+    expect(await action).toBe(1);
     notification.close();
-    expect(closed).toEqual([true]);
+    await closed;
+
+    const sent = (await host_requests()).find((request) => request.kind === "notify" && request.title === "click me");
+    expect(sent).toMatchObject({ body: "Pay rent", urgency: "critical", silent: true, actions: ["Open", "Snooze"] });
+    expect((await host_requests()).some((request) => request.kind === "close_notification")).toBe(true);
   });
 });

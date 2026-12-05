@@ -122,20 +122,40 @@ export const desktop_driver: Required<PlatformDriver> = {
 
   notifications: (() => {
     const shown = new Map<number, NotificationEvents>();
+    let hearing = false;
+    // The desktop's clicks, buttons and closing reach each notification's listeners.
+    const hear = (): void => {
+      if (hearing) return;
+      hearing = true;
+      runtime_events.on("host_message", (message: HostMessage) => {
+        if (message.type !== "notification_event") return;
+        const events = shown.get(message.id);
+        if (message.kind === "clicked") events?.clicked();
+        else if (message.kind === "action") events?.action(message.index ?? 0);
+        else {
+          events?.closed();
+          shown.delete(message.id);
+        }
+      });
+    };
     return {
       show(spec, events) {
+        hear();
         shown.set(spec.id, events);
+        const { id, title, body, icon, urgency, silent, actions } = spec;
         host()
-          .request({ kind: "notify", title: spec.title, body: spec.body, icon: spec.icon })
+          .request({ kind: "notify", id, title, body, icon, urgency, silent, actions })
           .then(
             () => events.shown(),
-            (error: unknown) => events.failed(error instanceof Error ? error.message : String(error)),
+            (error: unknown) => {
+              shown.delete(id);
+              events.failed(error instanceof Error ? error.message : String(error));
+            },
           );
       },
-      // The desktop's notification stays until dismissed there; the app hears it closed.
+      // The desktop takes it down and then says it closed.
       close(id) {
-        shown.get(id)?.closed();
-        shown.delete(id);
+        if (shown.has(id)) void host().request({ kind: "close_notification", id }).catch(() => undefined);
       },
     };
   })(),
