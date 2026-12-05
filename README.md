@@ -166,7 +166,9 @@ A platform that runs apps its own way (a desktop that runs trusted apps as worke
 `$XDG_RUNTIME_DIR/wpe-node/launch.sock`. When something listens there, the `wpe-node` command hands the app to it instead
 of running it, and stays until the app ends, so a desktop file, autostart or terminal still sees the app run and exit.
 With nothing listening, as on an ordinary desktop, the command runs the app itself. The request is one JSON line,
-`{ "v": 1, "target", "args", "cwd" }`, and the runner answers with JSON lines:
+`{ "v": 1, "target", "args", "cwd", "env" }`, where `env` is the launcher's environment as `{ name: value }`, for the
+runner to start the app from (keeping its own values where it must, such as the display's), and the runner answers
+with JSON lines:
 
 | Reply                                 | Meaning                                                                            |
 | ------------------------------------- | ---------------------------------------------------------------------------------- |
