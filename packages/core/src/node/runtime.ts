@@ -7,6 +7,10 @@ import { join } from "node:path";
 import type { DisplayInfo, HostMessage, MainMessage } from "../shared/protocol.ts";
 import { daemon_socket_path, host_environment, join_daemon_or_spawn, rendering_mode, spawn_host, type HostLink, type RenderingMode, type SharedHost } from "./host_link.ts";
 
+// The desktop's platform driver, which a desktop installs before its apps start (driver.ts).
+export { use_driver } from "./driver.ts";
+export type { DriverWindow, LoginItemSettings, MenuItemSpec, NotificationEvents, NotificationSpec, PlatformDriver, PowerEvent, TrayEvents, TraySpec } from "./driver.ts";
+
 // ============================================================================
 // App identity
 // ============================================================================

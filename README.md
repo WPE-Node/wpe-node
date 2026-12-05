@@ -131,14 +131,39 @@ backends. The flake offers the project's signed binary cache for it, since it ta
 Unless `SSL_CERT_DIR` is already set, the launcher sets it to `/etc/ssl/certs`, so Node trusts the system's certificate
 authorities, including those a NixOS configuration adds.
 
+## Platform driver
+
+What an app asks of the desktop beyond its windows (dialogs, the shell, notifications, the tray, starting at login, idle
+time and power events) goes to the desktop's **platform driver** when one is installed, and otherwise to the host
+daemon's desktop portals or Electron's answers for a desktop without them. A desktop installs one before its apps start:
+
+```ts
+import { use_driver } from "wpe-node/runtime";
+
+use_driver({
+  notifications: { show: (spec, events) => panel.notify(spec, events), close: (id) => panel.dismiss(id) },
+  tray: { create: (spec, events) => panel.add_row(spec, events), update: (spec) => panel.update_row(spec), destroy: (id) => panel.remove_row(id) },
+});
+```
+
+Every part is optional; [docs/design.md](docs/design.md#platform-driver-api) lists them.
+
 ## Handing an app to a platform's app runner
 
 A platform that runs apps its own way (a desktop that runs trusted apps as worker threads, say) listens on
 `$XDG_RUNTIME_DIR/wpe-node/launch.sock`. When something listens there, the `wpe-node` command hands the app to it instead
 of running it, and stays until the app ends, so a desktop file, autostart or terminal still sees the app run and exit.
 With nothing listening, as on an ordinary desktop, the command runs the app itself. The request is one JSON line,
-`{ "v": 1, "target", "args", "cwd" }`; the runner answers `{ "started": id }` then `{ "ended": code }`, or
-`{ "running": true }` when the app already runs there, or `{ "error": message }`.
+`{ "v": 1, "target", "args", "cwd" }`, and the runner answers with JSON lines:
+
+| Reply                                 | Meaning                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `{ "started": id }`, then `{ "ended": code }` | The runner runs the app; the command exits with its code when it ends       |
+| `{ "running": true }`                 | The app already runs there; the command runs it here, and its single-instance lock passes the launch on |
+| `{ "standalone": true }`              | The runner leaves the app to run itself (one it does not run in its own process); the command runs it here |
+| `{ "error": message }`                | The runner refused the app; the command fails with the message                     |
+
+Closing the connection before `started` also leaves the app to run itself.
 
 ## Settings
 

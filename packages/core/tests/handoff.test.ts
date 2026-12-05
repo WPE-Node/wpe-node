@@ -113,6 +113,12 @@ describe("handing an app to an app runner", () => {
     expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
   });
 
+  it("runs the app here when the runner leaves it to run itself, without waiting for the runner to close", async () => {
+    const runtime = runtime_dir();
+    await fake_runner(runtime, (_, socket) => void socket.write('{"standalone":true}\n'));
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
+  });
+
   it("runs the app here when the runner closes before taking it", async () => {
     const runtime = runtime_dir();
     await fake_runner(runtime, (_, socket) => socket.end());

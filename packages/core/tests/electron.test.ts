@@ -309,7 +309,7 @@ describe("inert parts", () => {
     expect(systemPreferences.getAnimationSettings().prefersReducedMotion).toBe(false);
     expect(safeStorage.isEncryptionAvailable()).toBe(false);
     expect(() => safeStorage.encryptString()).toThrow("safeStorage");
-    expect(app.getLoginItemSettings()).toEqual({ openAtLogin: false });
+    expect(app.getLoginItemSettings()).toEqual({ openAtLogin: false, args: [] });
     expect(app.setAsDefaultProtocolClient()).toBe(false);
     expect(app.getGPUFeatureStatus()).toEqual({ gpu_compositing: "enabled" });
     expect(app.getLocaleCountryCode()).toBeTypeOf("string");
