@@ -1,7 +1,9 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // ============================================================================
@@ -21,7 +23,7 @@ const electron = await import("../src/node/electron.ts");
 const { process_control } = await import("../src/node/runtime.ts");
 const { answer_invoke } = await import("../src/node/windows.ts");
 const { read_user_folder } = await import("../src/node/app.ts");
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, screen, shell, Tray, webContents } = electron;
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, screen, shell, Tray, webContents } = electron;
 
 const exits: number[] = [];
 process_control.exit = (code) => void exits.push(code);
@@ -240,6 +242,45 @@ describe("dialogs and shell", () => {
     await shell.openExternal("https://example.org");
     shell.showItemInFolder("/present");
     window.destroy();
+  });
+});
+
+describe("net", () => {
+  it("fetches files with their type, and the app's own schemes through its handlers", async () => {
+    const file = join(scratch, "page.html");
+    await writeFile(file, "<p>hi</p>");
+    const response = await net.fetch(pathToFileURL(file).href);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/html");
+    expect(await response.text()).toBe("<p>hi</p>");
+    expect((await net.fetch(pathToFileURL(join(scratch, "missing.png")).href)).status).toBe(404);
+    expect((await net.fetch(pathToFileURL(scratch).href)).status).toBe(404);
+
+    protocol.handle("netcheck", (request) => new Response(`handled ${new URL(request.url).pathname}`));
+    expect(await (await net.fetch("netcheck://app/thing")).text()).toBe("handled /thing");
+  });
+
+  it("makes requests with Node's http, answering as Electron's ClientRequest does", async () => {
+    const server = createServer((request, response) => response.end(`${request.method} ${request.url} ${request.headers["x-check"]}`));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const request = net.request({ url: `http://127.0.0.1:${port}/path?q=1`, method: "POST", headers: { "x-check": "yes" } });
+    const body = await new Promise<string>((resolve) => {
+      request.on("response", (response) => {
+        let text = "";
+        response.on("data", (chunk) => (text += chunk));
+        response.on("end", () => resolve(text));
+      });
+      request.end();
+    });
+    server.close();
+
+    expect(body).toBe("POST /path?q=1 yes");
+    expect(await (await net.fetch(`http://127.0.0.1:${port}/`).catch(() => new Response(null, { status: 599 }))).status).toBe(599);
+    expect(() => net.request("ftp://example.org/")).toThrow("http and https");
+    expect(typeof net.isOnline()).toBe("boolean");
+    expect(net.online).toBe(net.isOnline());
+    expect((await net.resolveHost("localhost")).endpoints.length).toBeGreaterThan(0);
   });
 });
 

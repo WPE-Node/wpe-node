@@ -51,7 +51,8 @@
     "prepare": "npm run build"
   },
   "dependencies": {
-    "esbuild-wasm": "^0.28.2"
+    "esbuild-wasm": "^0.28.2",
+    "jpeg-js": "^0.4.4"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

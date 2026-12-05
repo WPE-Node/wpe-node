@@ -48,6 +48,11 @@ export const protocol = {
   interceptFileProtocol: (): boolean => false,
 };
 
+// The app's handler for a scheme, for net.fetch.
+export function scheme_handler(scheme: string): SchemeHandler | undefined {
+  return handlers.get(scheme);
+}
+
 // The handler's response for one of the page's requests, read whole so it fits in one message.
 export async function answer_scheme_request(url: string, method: string, headers: [string, string][]): Promise<SchemeReply> {
   const handler = handlers.get(new URL(url).protocol.slice(0, -1));
