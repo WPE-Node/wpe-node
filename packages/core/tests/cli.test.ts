@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 
-import { compile_cache_folder, find_app, use_working_directory } from "../src/node/cli.ts";
+import { compile_cache_folder, find_app, use_compile_cache, use_working_directory } from "../src/node/cli.ts";
 
 const run = promisify(execFile);
 const cli = new URL("../src/node/cli.ts", import.meta.url).pathname;
@@ -123,6 +123,8 @@ describe("the compile cache", () => {
     expect(compile_cache_folder({ NODE_COMPILE_CACHE: "/var/cache/apps" })).toBe("/var/cache/apps");
     expect(compile_cache_folder({ XDG_CACHE_HOME: "/home/someone/.cache" })).toBe("/home/someone/.cache/wpe-node/compile-cache");
     expect(compile_cache_folder({ WPE_NODE_COMPILE_CACHE: "0", NODE_COMPILE_CACHE: "/var/cache/apps" })).toBeNull();
+    // Turned off, it leaves this process's cache alone.
+    expect(() => use_compile_cache({ WPE_NODE_COMPILE_CACHE: "0" })).not.toThrow();
   });
 
   // Vitest turns the cache off (NODE_DISABLE_COMPILE_CACHE) while it measures coverage, as it does in CI.
