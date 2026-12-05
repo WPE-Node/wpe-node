@@ -8,13 +8,14 @@
 
 #include <string.h>
 
-#ifdef HAVE_WPE_TOPLEVEL_ROLES
+#ifdef HAVE_WPE_WAYLAND
 #include <wpe/wayland/wpe-wayland.h>
 #endif
 
 #define WINDOW_KEY "wpe-node-window"
 
 static void window_clear(Window *window) {
+    g_clear_pointer(&window->input_region, g_array_unref);
     g_clear_object(&window->view);
     g_clear_object(&window->content);
     g_free(window->title);
@@ -178,6 +179,34 @@ WPEToplevel *new_toplevel(WPEDisplay *display, Session *session, Window *window)
     return wpe_display_create_toplevel(display, 1);
 }
 
+// Where the window takes the pointer, set on its Wayland surface; other displays have no such thing.
+static void apply_input_region(Window *window) {
+#ifdef HAVE_WPE_WAYLAND
+    WPEToplevel *toplevel = toplevel_of(window);
+    if (!toplevel || !WPE_IS_TOPLEVEL_WAYLAND(toplevel))
+        return;
+    struct wl_surface *surface = wpe_toplevel_wayland_get_wl_surface(WPE_TOPLEVEL_WAYLAND(toplevel));
+    WPEDisplay *display = wpe_toplevel_get_display(toplevel);
+    if (!surface || !display)
+        return;
+    if (!window->input_region) {
+        wl_surface_set_input_region(surface, NULL);
+    } else {
+        struct wl_region *region = wl_compositor_create_region(wpe_display_wayland_get_wl_compositor(WPE_DISPLAY_WAYLAND(display)));
+        for (guint index = 0; index < window->input_region->len; index++) {
+            WPERectangle *rect = &g_array_index(window->input_region, WPERectangle, index);
+            wl_region_add(region, rect->x, rect->y, rect->width, rect->height);
+        }
+        wl_surface_set_input_region(surface, region);
+        wl_region_destroy(region);
+    }
+    // The region takes effect on the surface's next commit, which an idle page may not make.
+    wl_surface_commit(surface);
+#else
+    (void)window;
+#endif
+}
+
 // Gives a hidden window a fresh toplevel with its title, size and state.
 static void attach_toplevel(Window *window) {
     WPEView *view = wpe_view_of(window);
@@ -194,6 +223,8 @@ static void attach_toplevel(Window *window) {
     if (window->title)
         wpe_toplevel_set_title(toplevel, window->title);
     wpe_view_set_toplevel(view, toplevel);
+    window->toplevel_layer = window->layer;
+    apply_input_region(window);
     if (window->fullscreen)
         wpe_toplevel_fullscreen(toplevel);
     else if (window->maximized)
@@ -237,6 +268,10 @@ static gboolean on_page_message(WebKitUserContentManager *manager, JSCValue *val
 // `{ layer, anchor: [edges], exclusive_zone, keyboard, margin: [top, right, bottom, left] }`, or none.
 static void read_layer(Window *window, JsonObject *settings) {
     window->layer = -1;
+    window->layer_anchor = 0;
+    window->layer_exclusive_zone = 0;
+    window->layer_keyboard = 0;
+    memset(window->layer_margin, 0, sizeof(window->layer_margin));
     const char *layer = string_member(settings, "layer");
     static const char *const layers[] = {"background", "bottom", "top", "overlay"};
     for (int index = 0; layer && index < 4; index++)
@@ -283,6 +318,7 @@ void create_window(Session *session, JsonObject *message) {
     window->width = (int)CLAMP(int_member(settings, "width", 800), 1, 16384);
     window->height = (int)CLAMP(int_member(settings, "height", 600), 1, 16384);
     window->fullscreen = bool_member(settings, "fullscreen", FALSE);
+    window->toplevel_layer = -1;
     read_layer(window, object_member(settings, "layer"));
 
     // The page's way to the app: window.webkit.messageHandlers.wpe_node, with a reply for ipcRenderer.invoke.
@@ -664,6 +700,41 @@ void window_command(Session *session, JsonObject *message) {
             wpe_toplevel_resize(toplevel, window->width, window->height);
         else if (wpe_view_of(window))
             wpe_view_resized(wpe_view_of(window), window->width, window->height);
+    } else if (g_str_equal(kind, "set_input_region")) {
+        JsonArray *rects = array_member(command, "rects");
+        g_clear_pointer(&window->input_region, g_array_unref);
+        if (rects) {
+            window->input_region = g_array_new(FALSE, FALSE, sizeof(WPERectangle));
+            for (guint index = 0; index < json_array_get_length(rects); index++) {
+                JsonNode *node = json_array_get_element(rects, index);
+                JsonObject *rect = JSON_NODE_HOLDS_OBJECT(node) ? json_node_get_object(node) : NULL;
+                WPERectangle value = {(int)int_member(rect, "x", 0), (int)int_member(rect, "y", 0), (int)CLAMP(int_member(rect, "width", 0), 0, 16384),
+                                      (int)CLAMP(int_member(rect, "height", 0), 0, 16384)};
+                if (rect && value.width > 0 && value.height > 0)
+                    g_array_append_val(window->input_region, value);
+            }
+        }
+        apply_input_region(window);
+    } else if (g_str_equal(kind, "set_layer")) {
+        // Settings the current layer surface can take are applied to it; a change of layer, or between a layer and an
+        // ordinary window, takes a fresh toplevel, which keeps the page.
+        read_layer(window, object_member(command, "layer"));
+        gboolean in_place = FALSE;
+#ifdef HAVE_WPE_TOPLEVEL_ROLES
+        if (toplevel && WPE_IS_TOPLEVEL_WAYLAND(toplevel) && wpe_toplevel_wayland_is_layer_surface(WPE_TOPLEVEL_WAYLAND(toplevel)) &&
+            window->layer == window->toplevel_layer) {
+            WPEToplevelWayland *shell = WPE_TOPLEVEL_WAYLAND(toplevel);
+            wpe_toplevel_wayland_set_layer_anchor(shell, window->layer_anchor);
+            wpe_toplevel_wayland_set_layer_exclusive_zone(shell, window->layer_exclusive_zone);
+            wpe_toplevel_wayland_set_layer_keyboard_interactivity(shell, window->layer_keyboard);
+            wpe_toplevel_wayland_set_layer_margin(shell, window->layer_margin[0], window->layer_margin[1], window->layer_margin[2], window->layer_margin[3]);
+            in_place = TRUE;
+        }
+#endif
+        if (!in_place && toplevel && window->layer != window->toplevel_layer) {
+            detach_toplevel(window);
+            attach_toplevel(window);
+        }
     } else if (g_str_equal(kind, "set_min_size")) {
         // WPE toplevels have no minimum size.
     } else if (g_str_equal(kind, "reload")) {

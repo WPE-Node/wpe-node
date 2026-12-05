@@ -66,6 +66,8 @@ struct _Window {
     int layer_exclusive_zone;
     guint layer_keyboard;           // 0 none, 1 exclusive, 2 on demand
     int layer_margin[4];            // top, right, bottom, left
+    int toplevel_layer;             // the layer the current toplevel was made with, -1 for an ordinary one
+    GArray *input_region;           // WPERectangle; NULL takes the pointer everywhere, empty nowhere
 };
 
 // ============================================================================

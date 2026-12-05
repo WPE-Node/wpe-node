@@ -72,6 +72,10 @@ export type WindowCommand =
   | { kind: "set_background"; color: string }
   | { kind: "set_size"; width: number; height: number }
   | { kind: "set_min_size"; width: number; height: number }
+  // Where the window takes the pointer: null for all of it, an empty list for none of it.
+  | { kind: "set_input_region"; rects: Rectangle[] | null }
+  // A shell window's layer settings, changed in place; null makes it an ordinary window.
+  | { kind: "set_layer"; layer: LayerSettings | null }
   | { kind: "reload" }
   | { kind: "open_developer_tools" }
   // An IPC message for the page's ipcRenderer listeners, its arguments encoded by the codec.

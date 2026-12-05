@@ -20,10 +20,15 @@ dependencies = [
 # A WPE carrying WPE-Node's toplevel patch (nix/patches) gives each app's windows its own app id in the shared daemon,
 # and shell windows as wlr-layer-shell surfaces. Without it the daemon still works, with one app id for all windows.
 c_args = ['-DWPE_NODE_HOST_VERSION="@0@"'.format(meson.project_version()), '-DG_LOG_DOMAIN="wpe-node-host"']
+# WPE's Wayland display, when built: windows' input regions are set on their Wayland surfaces.
 wpe_wayland = dependency('wpe-platform-wayland-2.0', required: false)
-if wpe_wayland.found() and meson.get_compiler('c').has_function('wpe_toplevel_wayland_set_app_id', dependencies: dependencies + [wpe_wayland])
-  dependencies += wpe_wayland
-  c_args += '-DHAVE_WPE_TOPLEVEL_ROLES'
+wayland_client = dependency('wayland-client', required: false)
+if wpe_wayland.found() and wayland_client.found()
+  dependencies += [wpe_wayland, wayland_client]
+  c_args += '-DHAVE_WPE_WAYLAND'
+  if meson.get_compiler('c').has_function('wpe_toplevel_wayland_set_app_id', dependencies: dependencies)
+    c_args += '-DHAVE_WPE_TOPLEVEL_ROLES'
+  endif
 endif
 
 host = executable('wpe-node-host',

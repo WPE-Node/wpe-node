@@ -244,6 +244,15 @@ export class WebContents extends EventEmitter {
 // BrowserWindow
 // ============================================================================
 
+// Electron writes a colour with alpha as #ARGB or #AARRGGBB; WebKit reads CSS, where the alpha comes last.
+export function css_color(color: string | undefined): string | undefined {
+  if (!color) return color;
+  const hex = /^#([0-9a-f]{4}|[0-9a-f]{8})$/i.exec(color)?.[1];
+  if (!hex) return color;
+  const alpha_length = hex.length / 4;
+  return `#${hex.slice(alpha_length)}${hex.slice(0, alpha_length)}`;
+}
+
 export interface BrowserWindowOptions {
   title?: string;
   icon?: string | { toPNG?(): unknown; path?: string };
@@ -257,6 +266,7 @@ export interface BrowserWindowOptions {
   fullscreen?: boolean;
   resizable?: boolean;
   backgroundColor?: string;
+  transparent?: boolean;
   webPreferences?: { preload?: string; devTools?: boolean; [key: string]: unknown };
   // WPE-Node's own options, which Electron ignores: `layer` makes the window part of a desktop shell (a panel, dock,
   // background or overlay) on compositors with wlr-layer-shell.
@@ -295,6 +305,8 @@ export class BrowserWindow extends EventEmitter {
   readonly id: number;
   readonly webContents: WebContents;
   #mirror: WindowMirror;
+  #shape: Rectangle[] | null = null;
+  #ignoring_mouse = false;
   #created: Promise<void>;
 
   constructor(options: BrowserWindowOptions = {}) {
@@ -312,7 +324,7 @@ export class BrowserWindow extends EventEmitter {
       focused: false,
       destroyed: false,
       title: options.title ?? app_info.name,
-      background: options.backgroundColor ?? "#ffffff",
+      background: options.backgroundColor ?? (options.transparent ? "#00000000" : "#ffffff"),
     };
     all_windows.set(this.id, this);
     mark(`window ${this.id} requested`);
@@ -345,7 +357,7 @@ export class BrowserWindow extends EventEmitter {
         min_width: options.minWidth,
         min_height: options.minHeight,
         icon: icon_path(options.icon),
-        background: options.backgroundColor,
+        background: css_color(options.backgroundColor ?? (options.transparent ? "#00000000" : undefined)),
         fullscreen: options.fullscreen,
         resizable: options.resizable,
         preload_source,
@@ -558,7 +570,24 @@ export class BrowserWindow extends EventEmitter {
 
   setBackgroundColor(color: string): void {
     this.#mirror.background = color;
-    this.command({ kind: "set_background", color });
+    this.command({ kind: "set_background", color: css_color(color) ?? color });
+  }
+
+  // The part of the window that takes the pointer and is drawn; an empty list makes it whole again, as in Electron.
+  setShape(rects: Rectangle[]): void {
+    this.#shape = rects.length ? rects.map((rect) => ({ ...rect })) : null;
+    if (!this.#ignoring_mouse) this.command({ kind: "set_input_region", rects: this.#shape });
+  }
+
+  // A window that ignores the mouse lets clicks through to what is below it.
+  setIgnoreMouseEvents(ignore: boolean): void {
+    this.#ignoring_mouse = ignore;
+    this.command({ kind: "set_input_region", rects: ignore ? [] : this.#shape });
+  }
+
+  // WPE-Node's own: changes a shell window's layer settings in place, or, with null, makes it an ordinary window.
+  setWpeNodeLayer(layer: LayerSettings | null): void {
+    this.command({ kind: "set_layer", layer });
   }
 
   getBackgroundColor(): string {
