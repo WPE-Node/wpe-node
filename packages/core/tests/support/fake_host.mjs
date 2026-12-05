@@ -50,6 +50,8 @@ function answer(message, send, is_attached) {
     // A tray item is shown at once; one titled "click me" is clicked there, on the item and on its first menu item.
     if (kind === "set_tray") {
       const { tray } = message.request;
+      // A desktop with no session bus has no tray.
+      if (tray.title === "no bus") return send({ type: "response", request_id: message.request_id, ok: false, error: "There is no session bus for tray items" });
       send({ type: "response", request_id: message.request_id, ok: true, result: { service: ":1.42", path: `/org/wpe_node/tray/${tray.id}` } });
       if (tray.title === "click me" && tray.menu.length) {
         send({ type: "tray_event", tray_id: tray.id, kind: "click" });

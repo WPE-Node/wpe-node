@@ -65,6 +65,23 @@ describe("the driver for ordinary desktops", () => {
     expect(requests.some((request) => request.kind === "remove_tray")).toBe(true);
   });
 
+  it("keeps working on a desktop with no tray, saying so once", async () => {
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (message: string) => void warnings.push(message);
+    try {
+      const tray = new Tray("/icons/a.png");
+      tray.setTitle("no bus");
+      tray.setToolTip("still no bus");
+      tray.setImage(nativeImage.createFromPath("/icons/b.png"));
+      await settle();
+      tray.destroy();
+    } finally {
+      console.warn = warn;
+    }
+    expect(warnings).toEqual(["WPE-Node could not show a tray item: There is no session bus for tray items"]);
+  });
+
   it("follows the desktop's power and idle state, and its power events", async () => {
     await host().ready;
     expect(powerMonitor.isOnBatteryPower()).toBe(false);
