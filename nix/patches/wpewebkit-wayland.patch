@@ -1,0 +1,353 @@
+WPE-Node's changes to WPEPlatform's Wayland backend, to be offered upstream:
+
+- WPEToplevelWayland:app-id, so one process can show the windows of several applications, each with its own id.
+- WPEToplevelWayland:external-role, a toplevel whose surface gets no xdg_toplevel; the code that made it gives the
+  surface a role of its own (a layer-shell or session-lock surface of a desktop shell) and reports its configures.
+- A view holds a frame back until its surface's role has been configured, since attaching one earlier is a protocol
+  error.
+- A compositor without linux-dmabuf (one drawing with pixman, say) gets shared memory buffers: the display reports no
+  DRM device, so WebKit has its web processes draw into shared memory.
+
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/wayland/WPEDisplayWayland.cpp b/Source/WebKit/WPEPlatform/wpe/wayland/WPEDisplayWayland.cpp
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/WPEDisplayWayland.cpp	2026-12-05 01:10:09.974747008 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/WPEDisplayWayland.cpp	2026-12-05 07:44:59.663069059 -0500
+@@ -481,10 +481,16 @@
+     if (priv->wlSeat || priv->linuxDMABuf || !priv->screens.isEmpty())
+         wl_display_roundtrip(priv->wlDisplay);
+ 
+-    if (!priv->drmDevice)
+-        wpeDisplayWaylandInitializeDRMDeviceFromEGL(display);
+-    if (!priv->drmDevice)
+-        priv->drmDevice = wpeDRMDeviceCreateForDevice(nullptr);
++    // A compositor without linux-dmabuf, such as one drawing with pixman, takes only shared memory buffers.
++    // With no DRM device, WebKit has its web processes draw into shared memory instead of DMA-BUFs.
++    if (!priv->linuxDMABuf)
++        priv->drmDevice = nullptr;
++    else {
++        if (!priv->drmDevice)
++            wpeDisplayWaylandInitializeDRMDeviceFromEGL(display);
++        if (!priv->drmDevice)
++            priv->drmDevice = wpeDRMDeviceCreateForDevice(nullptr);
++    }
+ 
+     return TRUE;
+ }
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.cpp b/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.cpp
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.cpp	2026-12-05 01:10:09.967746972 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.cpp	2026-12-05 07:44:40.501756372 -0500
+@@ -232,6 +232,15 @@
+     struct xdg_surface* xdgSurface;
+     struct xdg_toplevel* xdgToplevel;
+ 
++    // The app id the toplevel reports; the process's application id when not set.
++    CString appID;
++
++    // A toplevel with an external role gets no xdg_toplevel: the code that made it gives its surface a role.
++    bool externalRole;
++
++    // Whether the compositor has sent the surface's role its first configure. No buffer may be attached before then.
++    bool configured;
++
+ #if USE(XDG_DECORATION_UNSTABLE_V1)
+     struct zxdg_toplevel_decoration_v1* xdgToplevelDecoration;
+ #endif
+@@ -268,6 +277,36 @@
+ };
+ WEBKIT_DEFINE_FINAL_TYPE(WPEToplevelWayland, wpe_toplevel_wayland, WPE_TYPE_TOPLEVEL, WPEToplevel)
+ 
++enum {
++    PROP_0,
++
++    PROP_APP_ID,
++    PROP_EXTERNAL_ROLE,
++
++    N_PROPERTIES
++};
++
++static std::array<GParamSpec*, N_PROPERTIES> sObjProperties;
++
++static const char* wpeToplevelWaylandAppID(WPEToplevelWayland* toplevel)
++{
++    auto* priv = toplevel->priv;
++    return !priv->appID.isNull() ? priv->appID.data() : WTF::applicationID().data();
++}
++
++static void wpeToplevelWaylandConfigured(WPEToplevelWayland* toplevel)
++{
++    auto* priv = toplevel->priv;
++    if (priv->configured)
++        return;
++    priv->configured = true;
++    // A frame drawn before the first configure was held back; it goes out now.
++    wpe_toplevel_foreach_view(WPE_TOPLEVEL(toplevel), [](WPEToplevel*, WPEView* view, gpointer) -> gboolean {
++        wpeViewWaylandRenderDeferredBuffer(WPE_VIEW_WAYLAND(view));
++        return FALSE;
++    }, nullptr);
++}
++
+ static void wpeToplevelWaylandSaveSize(WPEToplevel* toplevel)
+ {
+     auto state = wpe_toplevel_get_state(toplevel);
+@@ -318,6 +357,7 @@
+         wpe_toplevel_state_changed(toplevel, priv->pendingState.state);
+         priv->pendingState = { };
+         xdg_surface_ack_configure(surface, serial);
++        wpeToplevelWaylandConfigured(WPE_TOPLEVEL_WAYLAND(toplevel));
+     },
+ };
+ 
+@@ -557,7 +597,9 @@
+     auto* wlCompositor = wpe_display_wayland_get_wl_compositor(display);
+     priv->wlSurface = wl_compositor_create_surface(wlCompositor);
+     wl_surface_add_listener(priv->wlSurface, &surfaceListener, object);
+-    if (auto* xdgWMBase = wpeDisplayWaylandGetXDGWMBase(display)) {
++    if (priv->externalRole) {
++        // Configured when the code that gives the surface its role says so.
++    } else if (auto* xdgWMBase = wpeDisplayWaylandGetXDGWMBase(display)) {
+         priv->xdgSurface = xdg_wm_base_get_xdg_surface(xdgWMBase, priv->wlSurface);
+         xdg_surface_add_listener(priv->xdgSurface, &xdgSurfaceListener, object);
+         if (auto* xdgToplevel = xdg_surface_get_toplevel(priv->xdgSurface)) {
+@@ -565,7 +607,7 @@
+             xdg_toplevel_add_listener(priv->xdgToplevel, &xdgToplevelListener, object);
+             const char* title = defaultTitle();
+             xdg_toplevel_set_title(priv->xdgToplevel, title ? title : "");
+-            xdg_toplevel_set_app_id(priv->xdgToplevel, WTF::applicationID().data());
++            xdg_toplevel_set_app_id(priv->xdgToplevel, wpeToplevelWaylandAppID(WPE_TOPLEVEL_WAYLAND(object)));
+ #if USE(XDG_DECORATION_UNSTABLE_V1)
+             if (auto* xdgDecorationManager = wpeDisplayWaylandGetXDGDecorationManager(display)) {
+                 // Even when asking for server-side decorations, the compositor may prefer
+@@ -579,6 +621,10 @@
+         }
+     }
+ 
++    // Without xdg-shell the surface gets no role, so nothing will configure it.
++    if (!priv->externalRole && !priv->xdgToplevel)
++        priv->configured = true;
++
+     auto* dmabuf = wpeDisplayWaylandGetLinuxDMABuf(display);
+     if (dmabuf && zwp_linux_dmabuf_v1_get_version(dmabuf) >= ZWP_LINUX_DMABUF_V1_GET_SURFACE_FEEDBACK_SINCE_VERSION) {
+         priv->dmabufFeedback = zwp_linux_dmabuf_v1_get_surface_feedback(dmabuf, priv->wlSurface);
+@@ -628,7 +674,8 @@
+ static gboolean wpeToplevelWaylandResize(WPEToplevel* toplevel, int width, int height)
+ {
+     auto* priv = WPE_TOPLEVEL_WAYLAND(toplevel)->priv;
+-    if (!priv->xdgToplevel)
++    // An external role's size is whatever its code sets, from its own configure events or its own choice.
++    if (!priv->xdgToplevel && !priv->externalRole)
+         return FALSE;
+ 
+     wpeToplevelWaylandResized(toplevel, width, height);
+@@ -759,11 +806,81 @@
+     xdg_toplevel_set_title(priv->xdgToplevel, validTitle.get());
+ }
+ 
++static void wpeToplevelWaylandSetProperty(GObject* object, guint propId, const GValue* value, GParamSpec* paramSpec)
++{
++    auto* toplevel = WPE_TOPLEVEL_WAYLAND(object);
++
++    switch (propId) {
++    case PROP_APP_ID:
++        wpe_toplevel_wayland_set_app_id(toplevel, g_value_get_string(value));
++        break;
++    case PROP_EXTERNAL_ROLE:
++        toplevel->priv->externalRole = g_value_get_boolean(value);
++        break;
++    default:
++        G_OBJECT_WARN_INVALID_PROPERTY_ID(object, propId, paramSpec);
++    }
++}
++
++static void wpeToplevelWaylandGetProperty(GObject* object, guint propId, GValue* value, GParamSpec* paramSpec)
++{
++    auto* toplevel = WPE_TOPLEVEL_WAYLAND(object);
++
++    switch (propId) {
++    case PROP_APP_ID:
++        g_value_set_string(value, wpe_toplevel_wayland_get_app_id(toplevel));
++        break;
++    case PROP_EXTERNAL_ROLE:
++        g_value_set_boolean(value, toplevel->priv->externalRole);
++        break;
++    default:
++        G_OBJECT_WARN_INVALID_PROPERTY_ID(object, propId, paramSpec);
++    }
++}
++
+ static void wpe_toplevel_wayland_class_init(WPEToplevelWaylandClass* toplevelWaylandClass)
+ {
+     GObjectClass* objectClass = G_OBJECT_CLASS(toplevelWaylandClass);
+     objectClass->constructed = wpeToplevelWaylandConstructed;
+     objectClass->dispose = wpeToplevelWaylandDispose;
++    objectClass->set_property = wpeToplevelWaylandSetProperty;
++    objectClass->get_property = wpeToplevelWaylandGetProperty;
++
++    /**
++     * WPEToplevelWayland:app-id:
++     *
++     * The app id the toplevel reports to the compositor, which desktops use to tell
++     * which application a window belongs to. When unset, it is the process's
++     * application id.
++     */
++    sObjProperties[PROP_APP_ID] =
++        g_param_spec_string(
++            "app-id",
++            nullptr, nullptr,
++            nullptr,
++            static_cast<GParamFlags>(WEBKIT_PARAM_READWRITE | G_PARAM_CONSTRUCT));
++
++    /**
++     * WPEToplevelWayland:external-role:
++     *
++     * Whether the toplevel's surface is given its role by the code that made the
++     * toplevel rather than being an `xdg_toplevel`: a layer-shell or session-lock
++     * surface of a desktop shell, say. That code gives the surface of
++     * [method@ToplevelWayland.get_wl_surface] its role and commits its first state
++     * straight after making the toplevel, sets its size with
++     * [method@WPEPlatform.Toplevel.resize] when the role's configure events give
++     * one, calls [method@ToplevelWayland.role_configured] once it has acknowledged
++     * the first configure, and [method@WPEPlatform.Toplevel.closed] if the role
++     * ends. Frames are held back until the role is configured.
++     */
++    sObjProperties[PROP_EXTERNAL_ROLE] =
++        g_param_spec_boolean(
++            "external-role",
++            nullptr, nullptr,
++            FALSE,
++            static_cast<GParamFlags>(WEBKIT_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY));
++
++    g_object_class_install_properties(objectClass, N_PROPERTIES, sObjProperties.data());
+ 
+     WPEToplevelClass* toplevelClass = WPE_TOPLEVEL_CLASS(toplevelWaylandClass);
+     toplevelClass->get_screen = wpeToplevelWaylandGetScreen;
+@@ -942,3 +1059,55 @@
+ 
+     return toplevel->priv->wlSurface;
+ }
++
++/**
++ * wpe_toplevel_wayland_set_app_id:
++ * @toplevel: a #WPEToplevelWayland
++ * @app_id: (nullable): the app id, or %NULL for the process's application id
++ *
++ * Set the app id @toplevel reports to the compositor, so that one process can show
++ * the windows of several applications, each with its own id.
++ */
++void wpe_toplevel_wayland_set_app_id(WPEToplevelWayland* toplevel, const char* appID)
++{
++    g_return_if_fail(WPE_IS_TOPLEVEL_WAYLAND(toplevel));
++
++    auto* priv = toplevel->priv;
++    priv->appID = appID ? CString(appID) : CString();
++    if (priv->xdgToplevel)
++        xdg_toplevel_set_app_id(priv->xdgToplevel, wpeToplevelWaylandAppID(toplevel));
++    g_object_notify_by_pspec(G_OBJECT(toplevel), sObjProperties[PROP_APP_ID]);
++}
++
++/**
++ * wpe_toplevel_wayland_get_app_id:
++ * @toplevel: a #WPEToplevelWayland
++ *
++ * Returns: (transfer none) (nullable): the app id set on @toplevel, or %NULL
++ */
++const char* wpe_toplevel_wayland_get_app_id(WPEToplevelWayland* toplevel)
++{
++    g_return_val_if_fail(WPE_IS_TOPLEVEL_WAYLAND(toplevel), nullptr);
++
++    return toplevel->priv->appID.isNull() ? nullptr : toplevel->priv->appID.data();
++}
++
++/**
++ * wpe_toplevel_wayland_role_configured:
++ * @toplevel: a #WPEToplevelWayland made with #WPEToplevelWayland:external-role
++ *
++ * Tell @toplevel that the role its surface was given has acknowledged its first
++ * configure, so frames may be attached to the surface from now on.
++ */
++void wpe_toplevel_wayland_role_configured(WPEToplevelWayland* toplevel)
++{
++    g_return_if_fail(WPE_IS_TOPLEVEL_WAYLAND(toplevel));
++    g_return_if_fail(toplevel->priv->externalRole);
++
++    wpeToplevelWaylandConfigured(toplevel);
++}
++
++bool wpeToplevelWaylandIsConfigured(WPEToplevelWayland* toplevel)
++{
++    return toplevel->priv->configured;
++}
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.h b/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.h
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.h	2026-12-05 01:10:09.960746936 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWayland.h	2026-12-05 07:44:40.502756388 -0500
+@@ -42,6 +42,11 @@
+ 
+ WPE_API struct wl_surface *wpe_toplevel_wayland_get_wl_surface (WPEToplevelWayland *toplevel);
+ 
++WPE_API void                wpe_toplevel_wayland_set_app_id      (WPEToplevelWayland *toplevel,
++                                                                  const char         *app_id);
++WPE_API const char         *wpe_toplevel_wayland_get_app_id      (WPEToplevelWayland *toplevel);
++WPE_API void                wpe_toplevel_wayland_role_configured (WPEToplevelWayland *toplevel);
++
+ G_END_DECLS
+ 
+ #endif /* WPEToplevelWayland_h */
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWaylandPrivate.h b/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWaylandPrivate.h
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWaylandPrivate.h	2026-12-05 07:38:34.324782597 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/WPEToplevelWaylandPrivate.h	2026-12-05 07:44:46.938861416 -0500
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include "WPEToplevelWayland.h"
++#include "WPEViewWayland.h"
+ #include "linux-explicit-synchronization-unstable-v1-client-protocol.h"
+ 
+ void wpeToplevelWaylandSetOpaqueRectangles(WPEToplevelWayland*, WPERectangle*, unsigned);
+@@ -38,3 +39,6 @@
+ WPEView* wpeToplevelWaylandGetVisibleViewUnderTouch(WPEToplevelWayland*);
+ void wpeToplevelWaylandViewVisibilityChanged(WPEToplevelWayland*, WPEView*);
+ struct zwp_linux_surface_synchronization_v1* wpeToplevelWaylandGetSurfaceSync(WPEToplevelWayland*);
++bool wpeToplevelWaylandIsConfigured(WPEToplevelWayland*);
++// Attaches the frame a view held back while its toplevel's role was not configured yet.
++void wpeViewWaylandRenderDeferredBuffer(WPEViewWayland*);
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/wayland/WPEViewWayland.cpp b/Source/WebKit/WPEPlatform/wpe/wayland/WPEViewWayland.cpp
+--- a/Source/WebKit/WPEPlatform/wpe/wayland/WPEViewWayland.cpp	2026-12-05 07:38:34.320782532 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/wayland/WPEViewWayland.cpp	2026-12-05 07:44:59.662069042 -0500
+@@ -94,6 +94,8 @@
+  */
+ struct _WPEViewWaylandPrivate {
+     GRefPtr<WPEBuffer> buffer;
++    // A frame drawn before the toplevel's role was configured, attached once it is.
++    GRefPtr<WPEBuffer> deferredBuffer;
+     struct wl_callback* frameCallback;
+ 
+ #if USE(SYSPROF_CAPTURE)
+@@ -554,6 +556,13 @@
+ 
+ static gboolean wpeViewWaylandRenderBuffer(WPEView* view, WPEBuffer* buffer, const WPERectangle* damageRects, guint nDamageRects, GError** error)
+ {
++    // Attaching a buffer before the role's first configure is a protocol error, which ends the connection.
++    if (auto* toplevel = wpe_view_get_toplevel(view); toplevel && !wpeToplevelWaylandIsConfigured(WPE_TOPLEVEL_WAYLAND(toplevel))) {
++        WPE_VIEW_WAYLAND(view)->priv->deferredBuffer = buffer;
++        return TRUE;
++    }
++    WPE_VIEW_WAYLAND(view)->priv->deferredBuffer = nullptr;
++
+     auto* wlBuffer = createWaylandBuffer(view, buffer, error);
+     if (!wlBuffer)
+         return FALSE;
+@@ -753,3 +762,16 @@
+         return wpe_toplevel_wayland_get_wl_surface(WPE_TOPLEVEL_WAYLAND(toplevel));
+     return nullptr;
+ }
++
++void wpeViewWaylandRenderDeferredBuffer(WPEViewWayland* view)
++{
++    GRefPtr<WPEBuffer> buffer = WTF::move(view->priv->deferredBuffer);
++    if (!buffer)
++        return;
++
++    GUniqueOutPtr<GError> error;
++    if (!wpeViewWaylandRenderBuffer(WPE_VIEW(view), buffer.get(), nullptr, 0, &error.outPtr())) {
++        g_warning("Failed to render a frame held back until its surface was configured: %s", error->message);
++        wpe_view_buffer_rendered(WPE_VIEW(view), buffer.get());
++    }
++}
