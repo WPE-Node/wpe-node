@@ -27,6 +27,32 @@ export type Json = null | boolean | number | string | Json[] | { [key: string]: 
 // without a module that takes them, the window is an ordinary one.
 export type ShellSettings = { [key: string]: Json };
 
+// What the desktop says of power and idle (logind, UPower); idle_since_us is on the monotonic clock process.hrtime reads.
+export interface PowerState {
+  on_battery: boolean;
+  locked: boolean;
+  idle: boolean;
+  idle_since_us: number;
+}
+
+// A tray item as the host shows it (a StatusNotifierItem): the whole of it each time.
+export interface TrayItem {
+  id: number;
+  icon?: string;
+  tooltip: string;
+  title: string;
+  menu: TrayMenuItem[];
+}
+
+export interface TrayMenuItem {
+  id: number;
+  type: "normal" | "separator" | "checkbox" | "radio" | "submenu";
+  label: string;
+  enabled: boolean;
+  checked: boolean;
+  submenu: TrayMenuItem[];
+}
+
 export interface WindowSettings {
   title: string;
   width: number;
@@ -86,11 +112,16 @@ export type HostRequest =
   | { kind: "open_path"; path: string }
   | { kind: "show_item_in_folder"; path: string }
   | { kind: "trash_item"; path: string }
-  | { kind: "notify"; title: string; body: string; icon?: string }
+  // id: the app's own for it, which its notification_events carry.
+  | { kind: "notify"; id?: number; title: string; body: string; icon?: string; urgency?: "low" | "normal" | "critical"; silent?: boolean; actions?: string[] }
+  | { kind: "close_notification"; id: number }
   | { kind: "read_clipboard" }
   | { kind: "write_clipboard"; text: string }
   // A request for the desktop's host module, answered by it.
-  | { kind: "shell"; request: { [key: string]: Json } };
+  | { kind: "shell"; request: { [key: string]: Json } }
+  // Shows or changes a tray item; answers where it is on the session bus, { service, path }.
+  | { kind: "set_tray"; tray: TrayItem }
+  | { kind: "remove_tray"; id: number };
 
 export type MainMessage =
   | { type: "create_window"; window_id: number; settings: WindowSettings }
@@ -125,7 +156,7 @@ export type WindowEvent =
   | { kind: "render_process_gone"; reason: string };
 
 export type HostMessage =
-  | { type: "ready"; displays: DisplayInfo[]; system_dark: boolean }
+  | { type: "ready"; displays: DisplayInfo[]; system_dark: boolean; power?: PowerState }
   | { type: "window_event"; window_id: number; event: WindowEvent }
   | { type: "response"; request_id: number; ok: boolean; result?: unknown; error?: string }
   // A call from the page's ipcRenderer.invoke; the main process answers with ipc_reply.
@@ -139,7 +170,12 @@ export type HostMessage =
   | { type: "displays"; displays: DisplayInfo[] }
   | { type: "system_theme"; system_dark: boolean }
   // What the desktop's host module sends the app.
-  | { type: "shell_event"; event: Json };
+  | { type: "shell_event"; event: Json }
+  | ({ type: "power_state" } & PowerState)
+  | { type: "power_event"; event: "suspend" | "resume" | "lock-screen" | "unlock-screen" | "on-ac" | "on-battery" | "shutdown" }
+  | { type: "tray_event"; tray_id: number; kind: "click" | "right_click" | "menu_click"; item_id?: number }
+  // The desktop's word of a notification: clicked, a button (by index) chosen, or closed.
+  | { type: "notification_event"; id: number; kind: "clicked" | "action" | "closed"; index?: number };
 
 // The reply to an ipc_invoke, as the page reads it.
 export type IpcReply = { ok: true; payload: string } | { ok: false; error: string };

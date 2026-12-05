@@ -185,3 +185,18 @@ WPEToplevel *module_create_toplevel(WPEDisplay *display, const char *app_id, Jso
 gboolean module_update_toplevel(WPEToplevel *toplevel, JsonObject *shell, int width, int height);
 JsonNode *module_request(const char *app_id, JsonObject *request, GError **error);
 void module_app_detached(const char *app_id);
+
+// ============================================================================
+// The desktop's tray and power (tray.c, power.c)
+// ============================================================================
+
+JsonNode *set_tray(Session *session, JsonObject *spec, GError **error);
+void remove_tray(Session *session, gint64 id);
+void trays_session_ended(Session *session);
+
+void power_start(void);
+// The power state's members (on_battery, locked, idle, idle_since_us), added to a message being built.
+void add_power_state(JsonBuilder *builder);
+
+// Forgets the session's notifications, so the desktop's later word of them goes nowhere (requests.c).
+void notifications_session_ended(Session *session);

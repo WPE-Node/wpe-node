@@ -88,6 +88,22 @@ describe("SharedHost", () => {
     shared.stop();
   });
 
+  it("tells an app runner as apps attach and detach, and when the host is gone", async () => {
+    const shared = await started_host();
+    const events: unknown[][] = [];
+    shared.on("app-attached", (...args: unknown[]) => events.push(["attached", ...args]));
+    shared.on("app-detached", (...args: unknown[]) => events.push(["detached", ...args]));
+    const exited = new Promise((resolve) => shared.once("exit", (code: number | null) => resolve(code)));
+    const notes = shared.link("notes", "Notes");
+    const music = shared.link("music", "Music");
+    await Promise.all([notes.ready, music.ready]);
+    notes.stop();
+    void music.request({ kind: "fake_exit" } as never).catch(() => undefined);
+
+    expect(await exited).toBe(3);
+    expect(events).toEqual([["attached", "notes", "Notes"], ["attached", "music", "Music"], ["detached", "notes"]]);
+  });
+
   it("refuses the same app twice", async () => {
     const shared = await started_host();
     shared.link("notes", "Notes");

@@ -18,12 +18,15 @@ const answers = {
 
 // What the host was started with, such as a host module, for the tests to check.
 if (log_file && process.argv.includes("--module")) appendFileSync(log_file, `${JSON.stringify({ type: "fake_started", args: process.argv.slice(2) })}\n`);
-write({ type: "ready", displays: [display], system_dark: true });
+// FAKE_HOST_POWER: the desktop's power state the host reports, as JSON.
+const power = process.env.FAKE_HOST_POWER ? JSON.parse(process.env.FAKE_HOST_POWER) : undefined;
+
+write({ type: "ready", displays: [display], system_dark: true, power });
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const parsed = JSON.parse(line);
   if (log_file) appendFileSync(log_file, `${line}\n`);
-  if (parsed.attach) return write({ app: parsed.attach.app, message: { type: "ready", displays: [display], system_dark: true } });
+  if (parsed.attach) return write({ app: parsed.attach.app, message: { type: "ready", displays: [display], system_dark: true, power } });
   if (parsed.detach) return;
   if (parsed.app) return answer(parsed.message, (message) => write({ app: parsed.app, message }), true);
   answer(parsed, write, false);
@@ -50,6 +53,38 @@ function answer(message, send, is_attached) {
     if (kind === "shell") {
       send({ type: "shell_event", event: { heard: message.request.request } });
       return send({ type: "response", request_id: message.request_id, ok: true, result: { answered: message.request.request } });
+    }
+    // A tray item is shown at once; one titled "click me" is clicked there, on the item and on its first menu item.
+    if (kind === "set_tray") {
+      const { tray } = message.request;
+      // A desktop with no session bus has no tray.
+      if (tray.title === "no bus") return send({ type: "response", request_id: message.request_id, ok: false, error: "There is no session bus for tray items" });
+      send({ type: "response", request_id: message.request_id, ok: true, result: { service: ":1.42", path: `/org/wpe_node/tray/${tray.id}` } });
+      if (tray.title === "click me" && tray.menu.length) {
+        send({ type: "tray_event", tray_id: tray.id, kind: "click" });
+        send({ type: "tray_event", tray_id: tray.id, kind: "right_click" });
+        send({ type: "tray_event", tray_id: tray.id, kind: "menu_click", item_id: tray.menu[0].id });
+      }
+      return;
+    }
+    // A notification titled "click me" is clicked there, then its second button chosen; closing one says so.
+    if (kind === "notify") {
+      send({ type: "response", request_id: message.request_id, ok: true, result: 7 });
+      if (message.request.title === "click me") {
+        send({ type: "notification_event", id: message.request.id, kind: "clicked" });
+        send({ type: "notification_event", id: message.request.id, kind: "action", index: 1 });
+      }
+      return;
+    }
+    if (kind === "close_notification") {
+      send({ type: "response", request_id: message.request_id, ok: true, result: null });
+      return send({ type: "notification_event", id: message.request.id, kind: "closed" });
+    }
+    // The desktop going to sleep, on battery and idle since a moment ago.
+    if (kind === "fake_power") {
+      send({ type: "power_event", event: "suspend" });
+      send({ type: "power_state", on_battery: true, locked: true, idle: true, idle_since_us: message.request.idle_since_us });
+      return send({ type: "response", request_id: message.request_id, ok: true, result: null });
     }
     if (kind === "open_path" && message.request.path === "/missing") send({ type: "response", request_id: message.request_id, ok: false, error: "No such file" });
     else send({ type: "response", request_id: message.request_id, ok: true, result: answers[kind] ?? null });

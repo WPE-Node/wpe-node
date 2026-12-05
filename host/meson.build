@@ -36,7 +36,7 @@ includes = include_directories('include')
 
 host = executable('wpe-node-host',
   'src/main.c', 'src/server.c', 'src/protocol.c', 'src/window.c', 'src/requests.c', 'src/schemes.c', 'src/desktop.c',
-  'src/module.c',
+  'src/module.c', 'src/tray.c', 'src/power.c',
   c_args: c_args,
   include_directories: includes,
   dependencies: dependencies,
@@ -60,5 +60,8 @@ test_module = shared_module('wpe-node-test-module', 'tests/test_module.c',
 
 node = find_program('node', required: false)
 if node.found()
-  test('protocol', node, args: [files('tests/protocol_test.mjs'), host, test_module], timeout: 120, is_parallel: false)
+  # A desktop notification service for the test to talk to on its private session bus.
+  fake_notifications = executable('fake-notifications', 'tests/fake_notifications.c', dependencies: [dependency('gio-2.0')])
+  test('protocol', node, args: [files('tests/protocol_test.mjs'), host, test_module], timeout: 120, is_parallel: false,
+    env: {'WPE_NODE_FAKE_NOTIFICATIONS': fake_notifications.full_path()}, depends: [fake_notifications])
 endif

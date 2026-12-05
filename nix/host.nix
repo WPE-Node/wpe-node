@@ -14,6 +14,7 @@
   makeFontsConf,
   dejavu_fonts,
   glib,
+  dbus,
   json-glib,
   libsoup_3,
   libxkbcommon,
@@ -35,7 +36,8 @@ stdenv.mkDerivation {
   buildInputs = [ glib-networking libsoup_3 libxkbcommon shared-mime-info wayland ];
   # The module header includes WPE Platform's and json-glib's, so a module build gets them with the SDK.
   propagatedBuildInputs = [ glib json-glib wpewebkit ];
-  nativeCheckInputs = [ nodejs ];
+  # dbus and gdbus: the protocol test serves a tray item on a private session bus and reads it back as a panel would.
+  nativeCheckInputs = [ nodejs dbus glib.bin ];
 
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];
 

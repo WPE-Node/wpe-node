@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMainThread } from "node:worker_threads";
 
 // The Electron release whose API this version follows.
 export const ELECTRON_VERSION = "45.0.0";
@@ -38,8 +39,23 @@ async function run_as_node(arguments_given: string[]): Promise<void> {
   await import(pathToFileURL(script_path).href);
 }
 
+export interface RunOptions {
+  // The folder the app was launched from, such as a hand-off's cwd, which its relative arguments are relative to.
+  cwd?: string;
+}
+
+// Makes cwd the app's working directory. A worker cannot change the process's, so there only process.cwd() answers
+// with it: path.resolve, the app's own arguments and second-instance's workingDirectory follow it, while a relative
+// path passed to fs straight still reaches the process's.
+export function use_working_directory(cwd: string, main_thread = isMainThread): void {
+  const folder = resolve(cwd);
+  if (main_thread) process.chdir(folder);
+  else process.cwd = () => folder;
+}
+
 // A packaged app's launcher names its app in WPE_NODE_PACKAGED_APP and passes only the app's own arguments, as a packaged Electron app's binary does.
-export async function run_app(arguments_given: string[]): Promise<void> {
+export async function run_app(arguments_given: string[], options: RunOptions = {}): Promise<void> {
+  if (options.cwd) use_working_directory(options.cwd);
   const packaged_app = process.env.WPE_NODE_PACKAGED_APP;
   const [target = ".", ...rest] = packaged_app ? [packaged_app, ...arguments_given] : arguments_given;
   const entry = find_app(target);

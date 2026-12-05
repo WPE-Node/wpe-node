@@ -119,12 +119,16 @@ use_backend(shared_backend(shared, (code) => process.exit(code)));
   (`$XDG_DATA_HOME/<app id>` and `$XDG_CACHE_HOME/<app id>`), so an app keeps its storage whichever way it runs.
 - An app that quits leaves the host to the others. Stopping the host closes every app's windows.
 - The electron module cannot tell a shared host from one of its own: both speak the same protocol.
+- An app runner can follow its apps through `SharedHost`'s events: `app-attached` (id, name), `app-detached` (id) and
+  `exit` (code, signal) when the host is gone.
 
 An app's main code can run in a worker of the process that owns the shared host. The process attaches the app with
 `shared.connect(id, name)` and relays it over a `MessagePort` with `serve_port`; in the worker, `worker_backend(port)`
 from `wpe-node/worker` links to the host through that port, and `run_app` from
-`wpe-node/cli` starts the app as the `wpe-node` command does. Quitting such an app ends its worker
-alone.
+`wpe-node/cli` starts the app as the `wpe-node` command does. `run_app(args, { cwd })` gives it the folder it was
+launched from (a hand-off's `cwd`): in a worker, `process.cwd()`, `path.resolve` and second-instance's
+`workingDirectory` follow it, though a relative path passed to `fs` straight still reaches the process's own.
+Quitting such an app ends its worker alone.
 
 ## Packaging with Nix
 
@@ -137,14 +141,41 @@ backends. The flake offers the project's signed binary cache for it, since it ta
 Unless `SSL_CERT_DIR` is already set, the launcher sets it to `/etc/ssl/certs`, so Node trusts the system's certificate
 authorities, including those a NixOS configuration adds.
 
+## Platform driver
+
+What an app asks of the desktop beyond its windows (dialogs, the shell, notifications, the tray, starting at login, idle
+time and power events) goes to the desktop's **platform driver**. On an ordinary Linux desktop the core's own driver
+answers: portals, the notification service, a StatusNotifierItem for `Tray`, logind and UPower for `powerMonitor`, and an
+XDG autostart entry for `app.setLoginItemSettings`. A desktop shell that answers some of these itself installs a driver
+with just those parts before its apps start:
+
+```ts
+import { use_driver } from "wpe-node/runtime";
+
+use_driver({
+  notifications: { show: (spec, events) => panel.notify(spec, events), close: (id) => panel.dismiss(id) },
+  tray: { create: (spec, events) => panel.add_row(spec, events), update: (spec) => panel.update_row(spec), destroy: (id) => panel.remove_row(id) },
+});
+```
+
+Every part is optional; [docs/design.md](docs/design.md#platform-driver-api) lists them.
+
 ## Handing an app to a platform's app runner
 
 A platform that runs apps its own way (a desktop that runs trusted apps as worker threads, say) listens on
 `$XDG_RUNTIME_DIR/wpe-node/launch.sock`. When something listens there, the `wpe-node` command hands the app to it instead
 of running it, and stays until the app ends, so a desktop file, autostart or terminal still sees the app run and exit.
 With nothing listening, as on an ordinary desktop, the command runs the app itself. The request is one JSON line,
-`{ "v": 1, "target", "args", "cwd" }`; the runner answers `{ "started": id }` then `{ "ended": code }`, or
-`{ "running": true }` when the app already runs there, or `{ "error": message }`.
+`{ "v": 1, "target", "args", "cwd" }`, and the runner answers with JSON lines:
+
+| Reply                                 | Meaning                                                                            |
+| ------------------------------------- | ---------------------------------------------------------------------------------- |
+| `{ "started": id }`, then `{ "ended": code }` | The runner runs the app; the command exits with its code when it ends       |
+| `{ "running": true }`                 | The app already runs there; the command runs it here, and its single-instance lock passes the launch on |
+| `{ "standalone": true }`              | The runner leaves the app to run itself (one it does not run in its own process); the command runs it here |
+| `{ "error": message }`                | The runner refused the app; the command fails with the message                     |
+
+Closing the connection before `started` also leaves the app to run itself.
 
 ## Settings
 
@@ -162,10 +193,9 @@ With nothing listening, as on an ordinary desktop, the command runs the app itse
 
 The repository is one npm workspace:
 
-| Folder             | Package             | What it is                                                        |
-| ------------------ | ------------------- | ----------------------------------------------------------------- |
-| `packages/core`    | `wpe-node`          | The Electron module and the `wpe-node` command                    |
-| `packages/desktop` | `@wpe-node/desktop` | The platform driver for ordinary Linux desktops (not written yet) |
+| Folder          | Package    | What it is                                                                             |
+| --------------- | ---------- | -------------------------------------------------------------------------------------- |
+| `packages/core` | `wpe-node` | The Electron module, its driver for ordinary desktops, and the `wpe-node` command      |
 
 `host/` is `wpe-node-host`, built with Meson; its protocol test drives the real program on WPE's headless display.
 
