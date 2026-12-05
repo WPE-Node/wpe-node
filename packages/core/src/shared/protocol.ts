@@ -99,6 +99,8 @@ export type WindowCommand =
   // A window's shell settings, for the host module; null makes it an ordinary window.
   | { kind: "set_shell"; shell: ShellSettings | null }
   | { kind: "reload" }
+  // Downloads the URL as a link the page followed would; download_started reports it.
+  | { kind: "download_url"; url: string }
   | { kind: "open_developer_tools" }
   // An IPC message for the page's ipcRenderer listeners, its arguments encoded by the codec.
   | { kind: "send"; channel: string; payload: string };
@@ -133,7 +135,13 @@ export type MainMessage =
   // A URL scheme of the app's own, answered by protocol.handle; secure and cors as registerSchemesAsPrivileged gave them.
   | { type: "register_scheme"; scheme: string; secure: boolean; cors: boolean }
   | { type: "scheme_reply"; request_id: number; reply: SchemeReply }
+  // The answer to a page's file input (a file_chooser event): the files chosen, or null for none.
+  | { type: "choose_files"; chooser_id: number; paths: string[] | null }
+  // Where a download goes (an absolute path, replacing any file there), or that it is cancelled.
+  | { type: "download"; download_id: number; command: DownloadCommand }
   | { type: "quit" };
+
+export type DownloadCommand = { kind: "set_destination"; path: string } | { kind: "cancel" };
 
 // The answer to a scheme_request: the response's status, headers and body in base64, or why there is none.
 export type SchemeReply = { ok: true; status: number; headers: [string, string][]; body: string } | { ok: false; error: string };
@@ -153,7 +161,9 @@ export type WindowEvent =
   | { kind: "focus"; focused: boolean }
   | { kind: "bounds"; bounds: Rectangle }
   | { kind: "state"; maximized: boolean; minimized: boolean; fullscreen: boolean; visible: boolean }
-  | { kind: "render_process_gone"; reason: string };
+  | { kind: "render_process_gone"; reason: string }
+  // A page's file input was clicked; the app answers with choose_files. mime_types is the input's accept list, by type.
+  | { kind: "file_chooser"; chooser_id: number; multiple: boolean; mime_types: string[] };
 
 export type HostMessage =
   | { type: "ready"; displays: DisplayInfo[]; system_dark: boolean; power?: PowerState }
@@ -174,6 +184,10 @@ export type HostMessage =
   | ({ type: "power_state" } & PowerState)
   | { type: "power_event"; event: "suspend" | "resume" | "lock-screen" | "unlock-screen" | "on-ac" | "on-battery" | "shutdown" }
   | { type: "tray_event"; tray_id: number; kind: "click" | "right_click" | "menu_click"; item_id?: number }
+  // A download's response arrived; the app answers with a download message. window_id is the window it started in.
+  | { type: "download_started"; download_id: number; window_id: number | null; url: string; suggested_filename: string; mime_type: string; total_bytes: number }
+  | { type: "download_progress"; download_id: number; received_bytes: number; total_bytes: number }
+  | { type: "download_done"; download_id: number; state: "completed" | "cancelled" | "interrupted"; received_bytes: number; error?: string }
   // The desktop's word of a notification: clicked, a button (by index) chosen, or closed.
   | { type: "notification_event"; id: number; kind: "clicked" | "action" | "closed"; index?: number };
 

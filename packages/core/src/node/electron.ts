@@ -2,6 +2,7 @@
 
 import { app } from "./app.ts";
 import { clipboard, dialog, nativeTheme, Notification, powerMonitor, screen, shell, wpeNode } from "./system.ts";
+import "./files.ts";
 import { nativeImage, NativeImage } from "./image.ts";
 import { net } from "./net.ts";
 import { autoUpdater, contentTracing, crashReporter, globalShortcut, inAppPurchase, Menu, MenuItem, safeStorage, systemPreferences, Tray } from "./stubs.ts";

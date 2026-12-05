@@ -9,7 +9,7 @@ import { join } from "node:path";
 
 import type { HostMessage } from "../shared/protocol.ts";
 import { driver, type LoginItemSettings, type NotificationEvents, type PlatformDriver, type PowerEvent, type TrayEvents } from "./driver.ts";
-import { app_info, has_host, host, host_state, runtime_events } from "./runtime.ts";
+import { app_info, has_host, host, host_request_sync, host_state, runtime_events } from "./runtime.ts";
 
 // ============================================================================
 // Tray items
@@ -111,6 +111,11 @@ export const desktop_driver: Required<PlatformDriver> = {
     open: ({ window, ...request }) => host().request<string[] | null>({ kind: "open_dialog", window_id: window?.id ?? null, ...request }),
     save: ({ window, ...request }) => host().request<string | null>({ kind: "save_dialog", window_id: window?.id ?? null, ...request }),
     message_box: ({ window, ...request }) => host().request<number>({ kind: "message_box", window_id: window?.id ?? null, ...request }),
+    // A host of their own answers these, so the app's host goes on drawing while the app waits; the dialog has no
+    // parent window, as the portal has no handle for another process's window.
+    open_sync: ({ window: _window, ...request }) => host_request_sync<string[] | null>({ kind: "open_dialog", window_id: null, ...request }),
+    save_sync: ({ window: _window, ...request }) => host_request_sync<string | null>({ kind: "save_dialog", window_id: null, ...request }),
+    message_box_sync: ({ window: _window, ...request }) => host_request_sync<number>({ kind: "message_box", window_id: null, ...request }),
   },
 
   shell: {

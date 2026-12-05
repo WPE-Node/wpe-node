@@ -48,26 +48,29 @@ Measured on a PinePhone with the earlier WebKitGTK host, frames per second:
 
 ## Compatibility
 
-| Electron API                     | State                                                                                                                      |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `app`                            | Paths, lifecycle, events, single instance lock, relaunch, locale                                                           |
-| `BrowserWindow`                  | Windows, showing, state, size, title, background, transparency, shape, click-through, events; position is the compositor's |
-| `webContents`                    | Loading, `send`, `executeJavaScript`, window open handler, navigation events                                               |
-| `ipcMain`, `ipcRenderer`         | `handle`, `invoke`, `send`, `on`; no `sendSync`                                                                            |
-| `contextBridge`                  | `exposeInMainWorld`; the preload runs in the page's own world                                                              |
-| `dialog`                         | Open and save through the desktop portal; message and error boxes; no synchronous ones                                     |
-| `shell`                          | `openExternal`, `openPath`, `showItemInFolder`, `trashItem`                                                                |
-| `nativeTheme`                    | `themeSource` and `shouldUseDarkColors`, following the desktop's light or dark setting                                     |
-| `screen`                         | Displays, work areas and scale factors                                                                                     |
-| `Notification`                   | Through the desktop's notification service                                                                                 |
-| `clipboard`                      | Text; `readText` answers with the last text known to the app                                                               |
-| `powerMonitor`                   | Present; idle time reads as 0                                                                                              |
-| `Menu`, `Tray`, `globalShortcut` | Present and inert, since phone shells have no menu bar or tray                                                             |
-| `session`                        | `fetch` with `setCertificateVerifyProc` deciding on servers no known authority signs                                       |
-| `protocol`                       | `handle` and `registerSchemesAsPrivileged` serve the page the app's own URL schemes                                        |
-| `autoUpdater`                    | Present and inert                                                                                                          |
-| `safeStorage`                    | Not available                                                                                                              |
-| Chromium-only web APIs           | Not available: File System Access, Web Serial, WebUSB, Web Bluetooth                                                       |
+| Electron API             | State                                                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `app`                    | Paths, lifecycle, events, single instance lock, relaunch, locale                                                                      |
+| `BrowserWindow`          | Windows, showing, state, size, title, background, transparency, shape, click-through, events; position is the compositor's            |
+| `webContents`            | Loading, `send`, `executeJavaScript`, window open handler, navigation events, `downloadURL`; file inputs open the app's open dialog   |
+| `ipcMain`, `ipcRenderer` | `handle`, `invoke`, `send`, `on`; no `sendSync`                                                                                       |
+| `contextBridge`          | `exposeInMainWorld`; the preload runs in the page's own world                                                                         |
+| `dialog`                 | Open and save through the desktop portal; message and error boxes; the synchronous ones block as Electron's do                        |
+| `shell`                  | `openExternal`, `openPath`, `showItemInFolder`, `trashItem`                                                                           |
+| `nativeTheme`            | `themeSource` and `shouldUseDarkColors`, following the desktop's light or dark setting                                                |
+| `screen`                 | Displays, work areas and scale factors                                                                                                |
+| `Notification`           | Through the desktop's notification service                                                                                            |
+| `clipboard`              | Text; `readText` answers with the last text known to the app                                                                          |
+| `nativeImage`            | PNG and JPEG: read, resize, crop, and write as PNG, JPEG, bitmap or data URL                                                          |
+| `powerMonitor`           | Suspend, resume, lock and power events from logind and UPower; idle time and state from logind                                        |
+| `Tray`                   | A StatusNotifierItem with its menu, where the desktop shows them                                                                      |
+| `Menu`, `globalShortcut` | Present and inert; menus show only as a tray item's                                                                                   |
+| `session`                | `fetch` with `setCertificateVerifyProc` deciding on servers no known authority signs; `will-download` and `DownloadItem` (no pausing) |
+| `net`                    | `fetch` (web, `file:` and the app's own schemes), `request`, `isOnline`, `resolveHost`                                                |
+| `protocol`               | `handle` and `registerSchemesAsPrivileged` serve the page the app's own URL schemes                                                   |
+| `autoUpdater`            | Present and inert                                                                                                                     |
+| `safeStorage`            | Not available                                                                                                                         |
+| Chromium-only web APIs   | Not available: File System Access, Web Serial, WebUSB, Web Bluetooth                                                                  |
 
 ## One host for many apps
 

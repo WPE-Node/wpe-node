@@ -21,11 +21,13 @@
 static char *socket_option = NULL;
 static gboolean version_option = FALSE;
 static gboolean stdio_option = FALSE;
+static gboolean once_option = FALSE;
 static char *module_option = NULL;
 
 static GOptionEntry option_entries[] = {
     {"socket", 's', 0, G_OPTION_ARG_FILENAME, &socket_option, "Listen on PATH instead of $XDG_RUNTIME_DIR/wpe-node/wpe.sock", "PATH"},
     {"stdio", 0, 0, G_OPTION_ARG_NONE, &stdio_option, "Serve the one app that started this host, over standard input and output", NULL},
+    {"once", 0, 0, G_OPTION_ARG_NONE, &once_option, "With --stdio, answer the first request and exit", NULL},
     {"module", 'm', 0, G_OPTION_ARG_FILENAME, &module_option, "Load the host module at PATH, which gives shell windows their roles", "PATH"},
     {"version", 0, 0, G_OPTION_ARG_NONE, &version_option, "Print the version and exit", NULL},
     G_OPTION_ENTRY_NULL,
@@ -96,7 +98,7 @@ int main(int argc, char **argv) {
     if (stdio_option) {
         g_autoptr(GMainLoop) loop = g_main_loop_new(NULL, FALSE);
         desktop_start();
-        host_serve_stdio(loop, g_get_prgname(), g_get_application_name());
+        host_serve_stdio(loop, g_get_prgname(), g_get_application_name(), once_option);
         g_unix_signal_add(SIGINT, on_signal, loop);
         g_unix_signal_add(SIGTERM, on_signal, loop);
         g_main_loop_run(loop);

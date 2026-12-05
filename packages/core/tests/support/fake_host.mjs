@@ -8,6 +8,9 @@ const log_file = process.env.FAKE_HOST_LOG;
 const write = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const display = { id: 1, bounds: { x: 0, y: 0, width: 720, height: 1440 }, work_area: { x: 0, y: 0, width: 720, height: 1400 }, scale_factor: 2, is_primary: true };
 
+// Downloads started and not yet placed: id -> URL.
+const downloads = new Map();
+
 const answers = {
   execute_javascript: 42,
   save_dialog: "/home/someone/Downloads/tasks.csv",
@@ -17,7 +20,7 @@ const answers = {
 };
 
 // What the host was started with, such as a host module, for the tests to check.
-if (log_file && process.argv.includes("--module")) appendFileSync(log_file, `${JSON.stringify({ type: "fake_started", args: process.argv.slice(2) })}\n`);
+if (log_file && (process.argv.includes("--module") || process.argv.includes("--once"))) appendFileSync(log_file, `${JSON.stringify({ type: "fake_started", args: process.argv.slice(2) })}\n`);
 // FAKE_HOST_POWER: the desktop's power state the host reports, as JSON.
 const power = process.env.FAKE_HOST_POWER ? JSON.parse(process.env.FAKE_HOST_POWER) : undefined;
 
@@ -92,6 +95,26 @@ function answer(message, send, is_attached) {
   // A page asks for a URL in each scheme the app registers, as a cover image would.
   if (message.type === "register_scheme") {
     send({ type: "scheme_request", request_id: 1, url: `${message.scheme}://probe/picture`, method: "GET", headers: [["accept", "image/*"]] });
+  }
+  // A page's file input, clicked as soon as the app runs its script `fake_file_input`.
+  if (message.type === "window" && message.command.kind === "send" && message.command.channel === "fake_file_input") {
+    send({ type: "window_event", window_id: message.window_id, event: { kind: "file_chooser", chooser_id: 5, multiple: true, mime_types: ["application/json", "image/*"] } });
+  }
+  // A download the app starts: its response arrives at once, and once the app places it, it runs to the end, or fails
+  // when the URL says so.
+  if (message.type === "window" && message.command.kind === "download_url") {
+    const { url } = message.command;
+    const download_id = Number(new URL(url).searchParams.get("id") ?? 1);
+    send({ type: "download_started", download_id, window_id: message.window_id, url, suggested_filename: "report.csv", mime_type: "text/csv", total_bytes: 10 });
+    downloads.set(download_id, url);
+  }
+  if (message.type === "download") {
+    const url = downloads.get(message.download_id);
+    downloads.delete(message.download_id);
+    if (message.command.kind === "cancel") return send({ type: "download_done", download_id: message.download_id, state: "cancelled", received_bytes: 0 });
+    send({ type: "download_progress", download_id: message.download_id, received_bytes: 4, total_bytes: 10 });
+    if (url?.includes("fail")) return send({ type: "download_done", download_id: message.download_id, state: "interrupted", received_bytes: 4, error: "Network gone" });
+    send({ type: "download_done", download_id: message.download_id, state: "completed", received_bytes: 10 });
   }
   if (message.type === "window" && message.command.kind === "load_url") {
     const window_id = message.window_id;

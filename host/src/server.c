@@ -44,6 +44,8 @@ static void session_clear(Session *session) {
     g_clear_pointer(&session->decisions, g_hash_table_unref);
     g_clear_pointer(&session->schemes, g_hash_table_unref);
     g_clear_pointer(&session->scheme_requests, g_hash_table_unref);
+    g_clear_pointer(&session->choosers, g_hash_table_unref);
+    g_clear_pointer(&session->downloads, g_hash_table_unref);
     g_clear_object(&session->network);
     g_free(session->app);
     g_free(session->name);
@@ -75,6 +77,11 @@ static Session *session_new(Connection *connection, const char *app, const char 
     session->calls = int64_table_new(page_call_free);
     session->decisions = int64_table_new(g_object_unref);
     session->scheme_requests = int64_table_new(g_object_unref);
+    session->next_chooser_id = 1;
+    session->choosers = int64_table_new(g_object_unref);
+    session->next_download_id = 1;
+    session->downloads = int64_table_new(download_free);
+    g_signal_connect(session->network, "download-started", G_CALLBACK(files_download_started), session);
     return session;
 }
 
@@ -88,6 +95,7 @@ static void session_end(Session *session) {
         g_autoptr(Window) window = window_ref(item->data);
         window_close(window, FALSE);
     }
+    g_signal_handlers_disconnect_by_data(session->network, session);
     session_drop_pending(session);
     session_drop_scheme_requests(session);
     forget_session_theme(session);
@@ -182,6 +190,10 @@ static void handle_app_message(Session *session, JsonObject *message) {
         handle_request(session, message);
     else if (g_str_equal(type, "ipc_reply"))
         answer_page(session, int_member(message, "call_id", -1), string_member(message, "reply"));
+    else if (g_str_equal(type, "choose_files"))
+        files_choose(session, int_member(message, "chooser_id", -1), array_member(message, "paths"));
+    else if (g_str_equal(type, "download"))
+        files_download_command(session, int_member(message, "download_id", -1), object_member(message, "command"));
     else if (g_str_equal(type, "decide"))
         settle_decision(session, int_member(message, "decision_id", -1), bool_member(message, "allow", FALSE));
     else if (g_str_equal(type, "register_scheme"))
@@ -276,6 +288,8 @@ static void on_line(GObject *source, GAsyncResult *result, gpointer data) {
     g_autofree char *line = g_data_input_stream_read_line_finish_utf8(G_DATA_INPUT_STREAM(source), result, &length, &error);
     if (connection->closed)
         return;
+    if (!line && connection->once && !error)
+        return; // the request was the whole input; the answer ends the host
     if (!line) {
         // The other end hung up, or sent bytes that are not UTF-8.
         if (error && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
@@ -293,11 +307,12 @@ static void read_next_line(Connection *connection) {
     g_data_input_stream_read_line_async(connection->input, G_PRIORITY_DEFAULT, connection->cancellable, on_line, connection_ref(connection));
 }
 
-void host_serve_stdio(GMainLoop *loop, const char *app_id, const char *app_name) {
+void host_serve_stdio(GMainLoop *loop, const char *app_id, const char *app_name, gboolean once) {
     g_autoptr(GInputStream) input = g_unix_input_stream_new(STDIN_FILENO, FALSE);
     g_autoptr(GOutputStream) output = g_unix_output_stream_new(STDOUT_FILENO, FALSE);
     Connection *connection = connection_new(NULL, NULL, input, output);
     connection->loop = g_main_loop_ref(loop);
+    connection->once = once;
     connection->own = session_new(connection, NULL, app_id, app_name);
     send_ready(connection->own);
     read_next_line(connection);

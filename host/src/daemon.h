@@ -29,6 +29,7 @@ struct _Connection {
     GHashTable *sessions;    // app id -> Session*, one reference each
     Session *own;            // a host started for one app: that app, speaking the plain protocol
     GMainLoop *loop;         // a host started for one app ends with its connection
+    gboolean once;           // a host started for one request: ends once it has answered it
 };
 
 struct _Session {
@@ -45,6 +46,10 @@ struct _Session {
     GHashTable *schemes;     // the app's own URL schemes
     gint64 next_scheme_request;
     GHashTable *scheme_requests; // request id -> WebKitURISchemeRequest*
+    gint64 next_chooser_id;
+    GHashTable *choosers;    // chooser id -> WebKitFileChooserRequest*: a page's file input awaiting choose_files
+    gint64 next_download_id;
+    GHashTable *downloads;   // download id -> the download, until it is done
 };
 
 struct _Window {
@@ -146,6 +151,20 @@ void session_drop_pending(Session *session);
 
 // Runs code in the page as Electron's executeJavaScript does and answers request_id with its value.
 void run_javascript(Window *window, const char *code, gint64 request_id);
+
+// ============================================================================
+// File inputs and downloads (files.c)
+// ============================================================================
+
+// A page's file input: put to the app, which answers with files_choose.
+gboolean files_run_chooser(WebKitWebView *view, WebKitFileChooserRequest *request, Window *window);
+// The app's answer: the files chosen, or NULL or none for a cancelled dialog.
+void files_choose(Session *session, gint64 chooser_id, JsonArray *paths);
+// A download in the session's network session, put to the app.
+void files_download_started(WebKitNetworkSession *network, WebKitDownload *download, Session *session);
+void files_download_command(Session *session, gint64 download_id, JsonObject *command);
+// The downloads table's value destructor; cancels a download still running.
+void download_free(gpointer download);
 
 // ============================================================================
 // Requests (requests.c)

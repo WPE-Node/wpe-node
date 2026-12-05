@@ -3,7 +3,7 @@
 // Usage: node protocol_test.mjs path/to/wpe-node-host
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -295,6 +295,52 @@ try {
     command({ kind: "close" });
   });
 
+  await check("a page's file input asks the app, and takes the files it answers with", async () => {
+    const form = join(root, "form.html");
+    writeFileSync(form, "<!doctype html><input type=file accept='application/json'>");
+    const picked = join(root, "picked.json");
+    writeFileSync(picked, "{}");
+    connection.send({ app: "notes", message: { type: "create_window", window_id: 20, settings: { title: "Form", width: 320, height: 240 } } });
+    connection.send({ app: "notes", message: { type: "window", window_id: 20, command: { kind: "load_url", url: `file://${form}` } } });
+    await connection.expect(event("notes", 20, "did_finish_load"), "form loaded");
+
+    await run(connection, "notes", 20, "document.querySelector('input').click()");
+    const chooser = (await connection.expect(event("notes", 20, "file_chooser"), "file_chooser")).message.event;
+    assert.deepEqual({ multiple: chooser.multiple, mime_types: chooser.mime_types }, { multiple: false, mime_types: ["application/json"] });
+    connection.send({ app: "notes", message: { type: "choose_files", chooser_id: chooser.chooser_id, paths: [picked] } });
+    const name = await run(connection, "notes", 20, "new Promise((done) => { const input = document.querySelector('input'); if (input.files.length) done(input.files[0].name); else input.addEventListener('change', () => done(input.files[0].name)); })");
+    assert.equal(name.result, "picked.json");
+
+    // Cancelled: the input keeps what it had, and the page goes on.
+    await run(connection, "notes", 20, "document.querySelector('input').click()");
+    const again = (await connection.expect(event("notes", 20, "file_chooser"), "second file_chooser")).message.event;
+    connection.send({ app: "notes", message: { type: "choose_files", chooser_id: again.chooser_id, paths: null } });
+    assert.equal((await run(connection, "notes", 20, "document.querySelector('input').files.length")).result, 1);
+  });
+
+  await check("downloads are put to the app, which places or cancels them, and hears when they are done", async () => {
+    const is_download = (type) => (line) => line.app === "notes" && line.message.type === type;
+    // A page's own download: a link to a blob with a file name, as an app's export does.
+    await run(connection, "notes", 20, "const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob(['a,b\\n'], { type: 'text/csv' })); link.download = 'export.csv'; document.body.append(link); link.click()");
+    const started = (await connection.expect(is_download("download_started"), "download_started")).message;
+    assert.equal(started.suggested_filename, "export.csv");
+    assert.equal(started.window_id, 20);
+    const destination = join(root, "saved", "export.csv");
+    connection.send({ app: "notes", message: { type: "download", download_id: started.download_id, command: { kind: "set_destination", path: destination } } });
+    const done = (await connection.expect(is_download("download_done"), "download_done")).message;
+    assert.deepEqual({ id: done.download_id, state: done.state }, { id: started.download_id, state: "completed" });
+    assert.equal(readFileSync(destination, "utf8"), "a,b\n");
+
+    // One the app starts and then cancels.
+    connection.send({ app: "notes", message: { type: "window", window_id: 20, command: { kind: "download_url", url: page_url } } });
+    const second = (await connection.expect(is_download("download_started"), "second download_started")).message;
+    assert.equal(second.url, page_url);
+    connection.send({ app: "notes", message: { type: "download", download_id: second.download_id, command: { kind: "cancel" } } });
+    const cancelled = (await connection.expect(is_download("download_done"), "cancelled download_done")).message;
+    assert.deepEqual({ id: cancelled.download_id, state: cancelled.state }, { id: second.download_id, state: "cancelled" });
+    connection.send({ app: "notes", message: { type: "window", window_id: 20, command: { kind: "close" } } });
+  });
+
   await check("an app's dark theme reaches its pages", async () => {
     connection.send({ app: "notes", message: { type: "set_theme", source: "dark" } });
     const dark = await run(connection, "notes", 1, "new Promise((done) => setTimeout(() => done(matchMedia('(prefers-color-scheme: dark)').matches), 100))");
@@ -431,6 +477,24 @@ await check("a host started for one app speaks the plain protocol over its stand
   } finally {
     if (own.exitCode === null) own.kill("SIGKILL");
   }
+});
+
+// A host started for one request, as an app's synchronous dialog starts one: it answers, after its input has ended,
+// and exits.
+await check("a host started with --once answers its first request after its input ends, and exits", async () => {
+  const lines = [
+    { type: "create_window", window_id: 1, settings: { title: "Once", width: 200, height: 100 } },
+    { type: "request", request_id: 7, request: { kind: "execute_javascript", window_id: 1, code: "6 * 7" } },
+  ];
+  const run = spawnSync(host_binary, ["--stdio", "--once"], {
+    env: { ...environment, WPE_NODE_APP_ID: "once", WPE_NODE_APP_NAME: "Once" },
+    input: lines.map((line) => `${JSON.stringify(line)}\n`).join(""),
+    encoding: "utf8",
+    timeout: 30000,
+  });
+  assert.equal(run.status, 0);
+  const response = run.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line)).find((message) => message.type === "response");
+  assert.deepEqual({ request_id: response.request_id, ok: response.ok, result: response.result }, { request_id: 7, ok: true, result: 42 });
 });
 
 // The desktop's services on a private session bus: a tray item read back and clicked the way a panel does, with gdbus, and

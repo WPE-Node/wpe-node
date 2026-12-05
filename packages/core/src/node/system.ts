@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
 
 import type { DisplayInfo, FileFilter, HostMessage, Json, Rectangle } from "../shared/protocol.ts";
 import { part } from "./desktop.ts";
-import { driver, type DriverWindow, on_driver_change, type PowerEvent } from "./driver.ts";
+import { driver, type DriverWindow, type MessageBoxRequest, on_driver_change, type OpenDialogRequest, type PowerEvent, type SaveDialogRequest } from "./driver.ts";
 import { has_host, host, host_state, runtime_events } from "./runtime.ts";
 import { BrowserWindow } from "./windows.ts";
 
@@ -42,43 +42,84 @@ function driver_window(window: BrowserWindow | null): DriverWindow | null {
 }
 
 function unsupported(name: string): never {
-  throw new Error(`WPE-Node has no ${name}; use the asynchronous version.`);
+  throw new Error(`This desktop's platform driver has no ${name}; use the asynchronous version.`);
+}
+
+function open_request(window: BrowserWindow | null, options: DialogOptions): OpenDialogRequest {
+  const properties = options.properties ?? ["openFile"];
+  return {
+    window: driver_window(window),
+    title: options.title,
+    default_path: options.defaultPath,
+    filters: options.filters ?? [],
+    directory: properties.includes("openDirectory"),
+    multiple: properties.includes("multiSelections"),
+  };
+}
+
+function save_request(window: BrowserWindow | null, options: DialogOptions): SaveDialogRequest {
+  return { window: driver_window(window), title: options.title, default_path: options.defaultPath, filters: options.filters ?? [] };
+}
+
+function message_box_request(window: BrowserWindow | null, options: MessageBoxOptions): MessageBoxRequest {
+  return {
+    window: driver_window(window),
+    type: options.type ?? "none",
+    title: options.title,
+    message: options.message,
+    detail: options.detail,
+    buttons: options.buttons ?? [],
+    default_id: options.defaultId ?? 0,
+  };
+}
+
+// A box closed without a button answers with its cancel button: cancelId, else one labelled Cancel or No, else the first.
+function chosen_button(response: number, options: MessageBoxOptions): number {
+  if (response >= 0) return response;
+  if (options.cancelId !== undefined) return options.cancelId;
+  const cancel = (options.buttons ?? []).findIndex((label) => /^(cancel|no)$/i.test(label.replace(/&/g, "").trim()));
+  return Math.max(0, cancel);
 }
 
 export const dialog = {
   async showOpenDialog(first?: BrowserWindow | DialogOptions, second?: DialogOptions): Promise<{ canceled: boolean; filePaths: string[] }> {
     const [window, options = {}] = window_and_options(first, second);
-    const properties = options.properties ?? ["openFile"];
-    const request = {
-      title: options.title,
-      default_path: options.defaultPath,
-      filters: options.filters ?? [],
-      directory: properties.includes("openDirectory"),
-      multiple: properties.includes("multiSelections"),
-    };
-    const paths = await part("dialogs").open({ window: driver_window(window), ...request });
+    const paths = await part("dialogs").open(open_request(window, options));
     return { canceled: paths === null, filePaths: paths ?? [] };
   },
 
   async showSaveDialog(first?: BrowserWindow | DialogOptions, second?: DialogOptions): Promise<{ canceled: boolean; filePath: string }> {
     const [window, options = {}] = window_and_options(first, second);
-    const request = { title: options.title, default_path: options.defaultPath, filters: options.filters ?? [] };
-    const path = await part("dialogs").save({ window: driver_window(window), ...request });
+    const path = await part("dialogs").save(save_request(window, options));
     return { canceled: path === null, filePath: path ?? "" };
   },
 
   async showMessageBox(first: BrowserWindow | MessageBoxOptions, second?: MessageBoxOptions): Promise<{ response: number; checkboxChecked: boolean }> {
     const [window, options] = window_and_options(first, second);
-    const request = {
-      type: options.type ?? "none",
-      title: options.title,
-      message: options.message,
-      detail: options.detail,
-      buttons: options.buttons ?? [],
-      default_id: options.defaultId ?? 0,
-    };
-    const response = await part("dialogs").message_box({ window: driver_window(window), ...request });
-    return { response, checkboxChecked: false };
+    const response = await part("dialogs").message_box(message_box_request(window, options));
+    return { response: chosen_button(response, options), checkboxChecked: false };
+  },
+
+  // Electron's synchronous dialogs block the main process until answered; so do these.
+  showOpenDialogSync(first?: BrowserWindow | DialogOptions, second?: DialogOptions): string[] | undefined {
+    const [window, options = {}] = window_and_options(first, second);
+    const dialogs = part("dialogs");
+    if (!dialogs.open_sync) unsupported("dialog.showOpenDialogSync");
+    return dialogs.open_sync(open_request(window, options)) ?? undefined;
+  },
+
+  showSaveDialogSync(first?: BrowserWindow | DialogOptions, second?: DialogOptions): string {
+    const [window, options = {}] = window_and_options(first, second);
+    const dialogs = part("dialogs");
+    if (!dialogs.save_sync) unsupported("dialog.showSaveDialogSync");
+    return dialogs.save_sync(save_request(window, options)) ?? "";
+  },
+
+  showMessageBoxSync(first: BrowserWindow | MessageBoxOptions, second?: MessageBoxOptions): number {
+    const [window, options] = window_and_options(first, second);
+    const dialogs = part("dialogs");
+    if (!dialogs.message_box_sync) unsupported("dialog.showMessageBoxSync");
+    return chosen_button(dialogs.message_box_sync(message_box_request(window, options)), options);
   },
 
   // Electron blocks here; this cannot, so it also prints the error for a process about to exit.
@@ -89,9 +130,6 @@ export const dialog = {
     void part("dialogs").message_box({ window: null, type: "error", title, message: title, detail: content, buttons: ["OK"], default_id: 0 }).catch(() => undefined);
   },
 
-  showOpenDialogSync: (): never => unsupported("dialog.showOpenDialogSync"),
-  showSaveDialogSync: (): never => unsupported("dialog.showSaveDialogSync"),
-  showMessageBoxSync: (): never => unsupported("dialog.showMessageBoxSync"),
   showCertificateTrustDialog: async (): Promise<void> => {},
 };
 

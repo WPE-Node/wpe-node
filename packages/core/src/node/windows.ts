@@ -8,6 +8,7 @@ import { decode, encode } from "../shared/codec.ts";
 import type { HostMessage, IpcReply, Rectangle, ShellSettings, WindowCommand, WindowEvent } from "../shared/protocol.ts";
 import { cached_preload } from "./preload.ts";
 import { app_info, host, mark, runtime_events } from "./runtime.ts";
+import { session, type Session } from "./web.ts";
 
 // ============================================================================
 // Events
@@ -109,7 +110,8 @@ type OpenHandler = (details: { url: string; frameName: string; features: string;
 
 export class WebContents extends EventEmitter {
   readonly id: number;
-  readonly session = { setPermissionRequestHandler: () => {}, setPermissionCheckHandler: () => {}, clearCache: async () => {}, clearStorageData: async () => {} };
+  // An app's pages share one WebKit network session, so every window has the default session.
+  readonly session: Session = session.defaultSession;
   #window: BrowserWindow;
   #url = "";
   #title = "";
@@ -124,6 +126,11 @@ export class WebContents extends EventEmitter {
 
   get window(): BrowserWindow {
     return this.#window;
+  }
+
+  // Downloads the URL as if the page had followed a link to it: the session's will-download decides where it goes.
+  downloadURL(url: string): void {
+    this.#window.command({ kind: "download_url", url });
   }
 
   update_url(url: string): void {
