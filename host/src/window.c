@@ -164,6 +164,8 @@ WPEToplevel *new_toplevel(WPEDisplay *display, Session *session, Window *window)
         WPEToplevel *toplevel = WPE_TOPLEVEL(g_object_new(WPE_TYPE_TOPLEVEL_WAYLAND, "display", display, "max-views", 1, "app-id", app_id, "layer", layer, NULL));
         if (layer >= 0) {
             WPEToplevelWayland *shell = WPE_TOPLEVEL_WAYLAND(toplevel);
+            // Sized first, so the layer state it sends asks for the window's size rather than WPE's default one.
+            wpe_toplevel_resize(toplevel, window->width, window->height);
             wpe_toplevel_wayland_set_layer_anchor(shell, window->layer_anchor);
             wpe_toplevel_wayland_set_layer_exclusive_zone(shell, window->layer_exclusive_zone);
             wpe_toplevel_wayland_set_layer_keyboard_interactivity(shell, window->layer_keyboard);
