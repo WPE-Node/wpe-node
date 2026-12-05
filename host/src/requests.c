@@ -206,20 +206,16 @@ static void on_chooser_response(GDBusConnection *bus, const char *sender, const 
         g_variant_lookup(results, "uris", "^a&s", &uris);
 
     JsonNode *result = null_node();
-    if (uris && uris[0]) {
-        json_node_unref(result);
-        g_autoptr(JsonBuilder) builder = json_builder_new();
-        if (chooser->choice == CHOOSE_OPEN)
-            json_builder_begin_array(builder);
+    if (uris && uris[0] && chooser->choice == CHOOSE_SAVE) {
+        g_autofree char *file = g_filename_from_uri(uris[0], NULL, NULL);
+        json_node_set_string(json_node_init(result, JSON_NODE_VALUE), file ? file : uris[0]);
+    } else if (uris && uris[0]) {
+        JsonArray *files = json_array_new();
         for (guint index = 0; uris[index]; index++) {
             g_autofree char *file = g_filename_from_uri(uris[index], NULL, NULL);
-            json_builder_add_string_value(builder, file ? file : uris[index]);
-            if (chooser->choice == CHOOSE_SAVE)
-                break;
+            json_array_add_string_element(files, file ? file : uris[index]);
         }
-        if (chooser->choice == CHOOSE_OPEN)
-            json_builder_end_array(builder);
-        result = json_builder_get_root(builder);
+        json_node_take_array(json_node_init(result, JSON_NODE_ARRAY), files);
     }
     answer(chooser->pending, result, NULL);
     chooser_free(chooser);
@@ -341,6 +337,7 @@ static void message_box_answer(MessageBox *box, gint64 response) {
     json_node_set_int(node, response >= 0 ? response : box->cancel_id);
     answer(box->pending, node, NULL);
     g_signal_handlers_disconnect_by_data(box->content, box);
+    g_signal_handlers_disconnect_by_data(box->view, box);
     WPEView *view = webkit_web_view_get_wpe_view(box->view);
     if (view) {
         g_signal_handlers_disconnect_by_data(view, box);
@@ -357,6 +354,12 @@ static void on_box_message(WebKitUserContentManager *manager, JSCValue *value, M
 
 static void on_box_closed(WPEView *view, MessageBox *box) {
     (void)view;
+    message_box_answer(box, -1);
+}
+
+static void on_box_gone(WebKitWebView *view, WebKitWebProcessTerminationReason reason, MessageBox *box) {
+    (void)view;
+    g_warning("The message box's page ended (reason %d)", reason);
     message_box_answer(box, -1);
 }
 
@@ -397,13 +400,18 @@ static void message_box(Pending *pending, JsonObject *request) {
     g_signal_connect(box->content, "script-message-received::wpe_node_box", G_CALLBACK(on_box_message), box);
     box->view = WEBKIT_WEB_VIEW(g_object_ref_sink(g_object_new(WEBKIT_TYPE_WEB_VIEW, "network-session", box_network,
                                                                "user-content-manager", box->content, NULL)));
+    g_signal_connect(box->view, "web-process-terminated", G_CALLBACK(on_box_gone), box);
+    // A toplevel of its own, set after the view exists: WPE maps a view when its toplevel is set, while one made with
+    // the view waits for a screen it may never be given.
     WPEView *view = webkit_web_view_get_wpe_view(box->view);
-    WPEToplevel *toplevel = view ? wpe_view_get_toplevel(view) : NULL;
-    if (view)
+    if (view) {
         g_signal_connect(view, "closed", G_CALLBACK(on_box_closed), box);
-    if (toplevel) {
-        wpe_toplevel_set_title(toplevel, title && *title ? title : pending->session->name);
-        wpe_toplevel_resize(toplevel, 440, 200);
+        g_autoptr(WPEToplevel) toplevel = wpe_display_create_toplevel(wpe_view_get_display(view), 1);
+        if (toplevel) {
+            wpe_toplevel_resize(toplevel, 440, 200);
+            wpe_toplevel_set_title(toplevel, title && *title ? title : pending->session->name);
+            wpe_view_set_toplevel(view, toplevel);
+        }
     }
     webkit_web_view_load_html(box->view, html, NULL);
 }

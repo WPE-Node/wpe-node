@@ -160,10 +160,12 @@ static void attach_toplevel(Window *window) {
         return;
     window->toplevel_closed = FALSE;
     window->minimized = FALSE;
-    wpe_view_set_toplevel(view, toplevel);
+    // Sized and titled before the view joins it: joining resizes the view to the toplevel, which the view's resize
+    // handler would then keep as the window's size.
+    wpe_toplevel_resize(toplevel, window->width, window->height);
     if (window->title)
         wpe_toplevel_set_title(toplevel, window->title);
-    wpe_toplevel_resize(toplevel, window->width, window->height);
+    wpe_view_set_toplevel(view, toplevel);
     if (window->fullscreen)
         wpe_toplevel_fullscreen(toplevel);
     else if (window->maximized)
@@ -183,11 +185,12 @@ static void detach_toplevel(Window *window) {
 }
 
 static void show_window(Window *window) {
+    // Visible first, so the state the new toplevel reports as it maps says so.
+    window->visible = TRUE;
     if (!toplevel_of(window) || window->toplevel_closed || window->minimized) {
         detach_toplevel(window);
         attach_toplevel(window);
     }
-    window->visible = TRUE;
     report_state(window);
 }
 

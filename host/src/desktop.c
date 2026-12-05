@@ -169,6 +169,7 @@ void desktop_start(void) {
     read_system_theme();
     apply_theme();
     WPEDisplay *display = wpe_display_get_default();
+    g_debug("WPE display: %s", display ? G_OBJECT_TYPE_NAME(display) : "none");
     if (display) {
         g_signal_connect(display, "screen-added", G_CALLBACK(on_screens_changed), NULL);
         g_signal_connect(display, "screen-removed", G_CALLBACK(on_screens_changed), NULL);
