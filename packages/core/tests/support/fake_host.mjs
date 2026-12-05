@@ -16,6 +16,8 @@ const answers = {
   read_clipboard: "copied",
 };
 
+// What the host was started with, such as a host module, for the tests to check.
+if (log_file && process.argv.includes("--module")) appendFileSync(log_file, `${JSON.stringify({ type: "fake_started", args: process.argv.slice(2) })}\n`);
 // FAKE_HOST_POWER: the desktop's power state the host reports, as JSON.
 const power = process.env.FAKE_HOST_POWER ? JSON.parse(process.env.FAKE_HOST_POWER) : undefined;
 
@@ -46,6 +48,11 @@ function answer(message, send, is_attached) {
       closeSync(0);
       setTimeout(() => process.exit(4), 300);
       return;
+    }
+    // A host module that hears a shell request tells the app, then answers with what it heard.
+    if (kind === "shell") {
+      send({ type: "shell_event", event: { heard: message.request.request } });
+      return send({ type: "response", request_id: message.request_id, ok: true, result: { answered: message.request.request } });
     }
     // A tray item is shown at once; one titled "click me" is clicked there, on the item and on its first menu item.
     if (kind === "set_tray") {

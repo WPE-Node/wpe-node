@@ -567,6 +567,18 @@ void handle_request(Session *session, JsonObject *message) {
         send_response(session, request_id, null_node(), NULL);
         return;
     }
+    if (g_str_equal(kind, "shell")) {
+        g_autoptr(GError) error = NULL;
+        JsonObject *shell_request = object_member(request, "request");
+        JsonNode *result = shell_request ? module_request(session->app ? session->app : g_get_prgname(), shell_request, &error) : NULL;
+        if (!shell_request)
+            send_response(session, request_id, NULL, "A shell request needs a request object");
+        else if (error)
+            send_response(session, request_id, NULL, error->message);
+        else
+            send_response(session, request_id, result ? result : null_node(), NULL);
+        return;
+    }
     if (g_str_equal(kind, "set_tray")) {
         g_autoptr(GError) error = NULL;
         JsonObject *spec = object_member(request, "tray");

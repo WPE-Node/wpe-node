@@ -27,11 +27,15 @@ stdenv.mkDerivation {
   pname = "wpe-node-host" + lib.optionalString sanitize "-sanitized";
   version = "0.1.0";
   src = ../host;
+  # dev: the host module SDK, the header and pkg-config file a desktop builds its module against (`.#host.dev`).
+  outputs = [ "out" "dev" ];
 
   # The wrapper gives WebKit's network process TLS (glib-networking) and pages a MIME database for file:// URLs.
   nativeBuildInputs = [ meson ninja pkg-config wrapGAppsNoGuiHook ];
   # libxkbcommon: WPE Platform's headers include it, but the WPE package does not propagate it yet.
-  buildInputs = [ glib glib-networking json-glib libsoup_3 libxkbcommon shared-mime-info wayland wpewebkit ];
+  buildInputs = [ glib-networking libsoup_3 libxkbcommon shared-mime-info wayland ];
+  # The module header includes WPE Platform's and json-glib's, so a module build gets them with the SDK.
+  propagatedBuildInputs = [ glib json-glib wpewebkit ];
   # dbus and gdbus: the protocol test serves a tray item on a private session bus and reads it back as a panel would.
   nativeCheckInputs = [ nodejs dbus glib.bin ];
 

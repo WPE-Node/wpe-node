@@ -9,6 +9,8 @@
 
 #include "host.h"
 
+#include <wpe-node-host/module.h>
+
 #include <json-glib/json-glib.h>
 
 typedef struct _Connection Connection;
@@ -60,13 +62,9 @@ struct _Window {
     gboolean shown_ready;
     gboolean allow_next_navigation; // set by a load the app asked for, so its own navigation is not put to it again
     gboolean toplevel_closed;       // the toplevel's close was asked once; WPE asks only once per toplevel
-    // A desktop shell's window (panel, dock, background) is a wlr-layer-shell surface on this layer; -1 for an app window.
-    int layer;
-    guint layer_anchor;             // wlr-layer-shell's bits: 1 top, 2 bottom, 4 left, 8 right
-    int layer_exclusive_zone;
-    guint layer_keyboard;           // 0 none, 1 exclusive, 2 on demand
-    int layer_margin[4];            // top, right, bottom, left
-    int toplevel_layer;             // the layer the current toplevel was made with, -1 for an ordinary one
+    // A desktop shell's window: settings for the host module, which makes its toplevel (module.c); NULL for an app's.
+    JsonNode *shell;
+    gboolean module_toplevel;       // the current toplevel was made by the host module
     GArray *input_region;           // WPERectangle; NULL takes the pointer everywhere, empty nowhere
 };
 
@@ -130,8 +128,8 @@ void foreach_session(void (*func)(Session *session, gpointer data), gpointer dat
 // ============================================================================
 
 void create_window(Session *session, JsonObject *message);
-// A new toplevel for a session's window (NULL for one of the host's own, such as a message box): with the app's id,
-// and as a layer surface for a shell window, where WPE supports them.
+// A new toplevel for a session's window (NULL for one of the host's own, such as a message box): the host module's
+// for a window with shell settings, otherwise an ordinary one with the app's id where WPE supports it.
 WPEToplevel *new_toplevel(WPEDisplay *display, Session *session, Window *window);
 void window_command(Session *session, JsonObject *message);
 // Ends a window: no more events, its view and toplevel released, `closed` sent when announce is set.
@@ -174,6 +172,21 @@ void set_session_theme(Session *session, ThemeSource theme);
 // The app whose window was focused last decides the light or dark look, which WPE keeps for the whole process.
 void follow_focus(Session *session);
 void forget_session_theme(Session *session);
+
+// ============================================================================
+// The host module (module.c)
+// ============================================================================
+
+gboolean module_load(const char *path, GError **error);
+gboolean module_loaded(void);
+// NULL when no module is loaded or it makes no toplevel for these settings.
+WPEToplevel *module_create_toplevel(WPEDisplay *display, const char *app_id, JsonObject *shell, int width, int height);
+// FALSE when the toplevel has to be made again.
+gboolean module_update_toplevel(WPEToplevel *toplevel, JsonObject *shell, int width, int height);
+// Before the daemon drops a toplevel the module made.
+void module_release_toplevel(WPEToplevel *toplevel);
+JsonNode *module_request(const char *app_id, JsonObject *request, GError **error);
+void module_app_detached(const char *app_id);
 
 // ============================================================================
 // The desktop's tray and power (tray.c, power.c)

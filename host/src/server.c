@@ -94,6 +94,7 @@ static void session_end(Session *session) {
     trays_session_ended(session);
     notifications_session_ended(session);
     session->connection = NULL;
+    module_app_detached(session->app ? session->app : g_get_prgname());
 }
 
 static void session_end_and_unref(Session *session) {

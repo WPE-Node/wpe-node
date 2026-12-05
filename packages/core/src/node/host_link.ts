@@ -143,12 +143,15 @@ export interface SpawnHostOptions {
   // The wpe-node-host program.
   host: string;
   environment: NodeJS.ProcessEnv;
+  // A host module for the host to load (`--module`), which gives a desktop shell's windows their roles.
+  module?: string;
 }
 
 const missing_host_hint = "is wpe-node-host installed, or WPE_NODE_HOST set to it?";
 
 function start_host_process(options: SpawnHostOptions): ChildProcessWithoutNullStreams {
-  const child = spawn(options.host, ["--stdio"], { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
+  const args = ["--stdio", ...(options.module ? ["--module", options.module] : [])];
+  const child = spawn(options.host, args, { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
   child.stderr.pipe(process.stderr);
   // A host going down stops reading before it exits, so a write in between fails; its exit is what reports the loss.
   child.stdin.on("error", () => undefined);

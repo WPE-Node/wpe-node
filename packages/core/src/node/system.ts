@@ -4,7 +4,7 @@
 
 import { EventEmitter } from "node:events";
 
-import type { DisplayInfo, FileFilter, Rectangle } from "../shared/protocol.ts";
+import type { DisplayInfo, FileFilter, HostMessage, Json, Rectangle } from "../shared/protocol.ts";
 import { part } from "./desktop.ts";
 import { driver, type DriverWindow, on_driver_change, type PowerEvent } from "./driver.ts";
 import { has_host, host, host_state, runtime_events } from "./runtime.ts";
@@ -394,3 +394,25 @@ export const clipboard = {
   readImage: (): unknown => null,
   writeImage: (): void => {},
 };
+
+// ============================================================================
+// wpeNode: WPE-Node's own, which Electron has no counterpart for
+// ============================================================================
+
+// The way to the host module a desktop loads into the daemon, which gives its shell windows (BrowserWindow's
+// `wpeNode.shell`) their roles. Its requests and events are the module's own; WPE-Node passes them on unread.
+export class WpeNode extends EventEmitter {
+  constructor() {
+    super();
+    runtime_events.on("host_message", (message: HostMessage) => {
+      if (message.type === "shell_event") this.emit("shell-event", message.event);
+    });
+  }
+
+  // Asks the host module; rejects when the daemon has none, or the module refuses.
+  async shellRequest(request: { [key: string]: Json }): Promise<Json> {
+    return (await host().request({ kind: "shell", request })) as Json;
+  }
+}
+
+export const wpeNode = new WpeNode();
