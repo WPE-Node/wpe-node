@@ -13,6 +13,7 @@
   dejavu_fonts,
   glib,
   json-glib,
+  libsoup_3,
   libxkbcommon,
   wpewebkit,
   sanitize ? false,
@@ -25,7 +26,7 @@ stdenv.mkDerivation {
 
   nativeBuildInputs = [ meson ninja pkg-config ];
   # libxkbcommon: WPE Platform's headers include it, but the WPE package does not propagate it yet.
-  buildInputs = [ glib json-glib libxkbcommon wpewebkit ];
+  buildInputs = [ glib json-glib libsoup_3 libxkbcommon wpewebkit ];
   nativeCheckInputs = [ nodejs ];
 
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];

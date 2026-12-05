@@ -21,6 +21,9 @@ const environment = {
   XDG_CACHE_HOME: join(root, "cache"),
   WPE_DISPLAY: process.env.WPE_DISPLAY ?? "wpe-display-headless",
 };
+// No session bus or GIO daemons: the desktop's theme, portals and gvfs stay out of the test.
+delete environment.DBUS_SESSION_BUS_ADDRESS;
+environment.GIO_USE_VFS = "local";
 
 let failures = 0;
 async function check(name, body) {
@@ -156,6 +159,113 @@ try {
     assert.equal((await run(connection, "photos", 1, "localStorage.getItem('owner')")).result, null);
   });
 
+  await check("a preload runs before the page and its ipcRenderer reaches the app and back", async () => {
+    // A stand-in for the bundled preload: invoke and send through the message handler, and a receiver for send.
+    const preload = `
+      globalThis.__received = [];
+      globalThis.__wpe_node_receive = (channel, payload) => __received.push([channel, payload]);
+      const post = (message) => window.webkit.messageHandlers.wpe_node.postMessage(JSON.stringify(message));
+      globalThis.__invoked = post({ kind: "invoke", channel: "ping", payload: "[1]" });
+      post({ kind: "send", channel: "hello", payload: "[2]" });
+      globalThis.__preloaded_before_page = !document.querySelector("p");`;
+    connection.send({ app: "notes", message: { type: "create_window", window_id: 2, settings: { title: "Bridge", width: 400, height: 300, preload_source: preload } } });
+    connection.send({ app: "notes", message: { type: "window", window_id: 2, command: { kind: "load_url", url: page_url } } });
+    const invoke = await connection.expect((line) => line.app === "notes" && line.message.type === "ipc_invoke", "ipc_invoke");
+    assert.equal(invoke.message.window_id, 2);
+    assert.equal(invoke.message.channel, "ping");
+    assert.equal(invoke.message.payload, "[1]");
+    assert.equal(invoke.message.url, page_url);
+    const sent = await connection.expect((line) => line.app === "notes" && line.message.type === "ipc_send", "ipc_send");
+    assert.deepEqual([sent.message.channel, sent.message.payload], ["hello", "[2]"]);
+    connection.send({ app: "notes", message: { type: "ipc_reply", call_id: invoke.message.call_id, reply: '{"ok":true,"payload":"[3]"}' } });
+    await connection.expect(event("notes", 2, "did_finish_load"), "bridge loaded");
+    assert.equal((await run(connection, "notes", 2, "__invoked")).result, '{"ok":true,"payload":"[3]"}');
+    assert.equal((await run(connection, "notes", 2, "__preloaded_before_page")).result, true);
+    connection.send({ app: "notes", message: { type: "window", window_id: 2, command: { kind: "send", channel: "news", payload: '["fresh"]' } } });
+    assert.deepEqual((await run(connection, "notes", 2, "new Promise((done) => setTimeout(() => done(__received), 50))")).result, [["news", '["fresh"]']]);
+  });
+
+  await check("executeJavaScript awaits a promise and runs statements that are not an expression", async () => {
+    assert.equal((await run(connection, "notes", 2, "Promise.resolve(7)")).result, 7);
+    assert.equal((await run(connection, "notes", 2, "const answer = 6 * 7; answer")).result, 42);
+  });
+
+  await check("a page's own navigation is put to the app, which may allow or refuse it", async () => {
+    const other = join(root, "other.html");
+    writeFileSync(other, "<!doctype html><title>Other page</title>");
+    await run(connection, "notes", 2, `location.href = ${JSON.stringify(`file://${other}`)}; null`);
+    const asked = await connection.expect((line) => line.app === "notes" && line.message.type === "will_navigate", "will_navigate");
+    assert.equal(asked.message.url, `file://${other}`);
+    connection.send({ app: "notes", message: { type: "decide", decision_id: asked.message.decision_id, allow: false } });
+    assert.equal((await run(connection, "notes", 2, "new Promise((done) => setTimeout(() => done(document.title), 200))")).result, "Shared page");
+
+    await run(connection, "notes", 2, `location.href = ${JSON.stringify(`file://${other}`)}; null`);
+    const again = await connection.expect((line) => line.app === "notes" && line.message.type === "will_navigate", "will_navigate again");
+    connection.send({ app: "notes", message: { type: "decide", decision_id: again.message.decision_id, allow: true } });
+    const loaded = await connection.expect((line) => event("notes", 2, "did_finish_load")(line) && line.message.event.url.endsWith("other.html"), "other loaded");
+    assert.equal(loaded.message.event.url, `file://${other}`);
+  });
+
+  await check("window.open is put to the app as open_window", async () => {
+    await run(connection, "notes", 2, "window.open('https://example.org/'); null");
+    const asked = await connection.expect((line) => line.app === "notes" && line.message.type === "open_window", "open_window");
+    assert.equal(asked.message.url, "https://example.org/");
+    connection.send({ app: "notes", message: { type: "decide", decision_id: asked.message.decision_id, allow: false } });
+  });
+
+  await check("the app's own URL scheme is answered by the app", async () => {
+    connection.send({ app: "notes", message: { type: "register_scheme", scheme: "notes-app", secure: true, cors: true } });
+    connection.send({ app: "notes", message: { type: "window", window_id: 2, command: { kind: "load_url", url: "notes-app://bundle/index.html" } } });
+    const asked = await connection.expect((line) => line.app === "notes" && line.message.type === "scheme_request", "scheme_request");
+    assert.equal(asked.message.url, "notes-app://bundle/index.html");
+    assert.equal(asked.message.method, "GET");
+    const body = Buffer.from("<!doctype html><title>From the scheme</title>").toString("base64");
+    connection.send({ app: "notes", message: { type: "scheme_reply", request_id: asked.message.request_id, reply: { ok: true, status: 200, headers: [["Content-Type", "text/html"]], body } } });
+    const title = await connection.expect((line) => event("notes", 2, "title")(line) && line.message.event.title === "From the scheme", "scheme page title");
+    assert.ok(title);
+    assert.equal((await run(connection, "notes", 2, "location.protocol + ' ' + isSecureContext")).result, "notes-app: true");
+  });
+
+  await check("another app cannot use a scheme it did not register", async () => {
+    connection.send({ app: "photos", message: { type: "window", window_id: 1, command: { kind: "load_url", url: "notes-app://bundle/index.html" } } });
+    const failed = await connection.expect(event("photos", 1, "did_fail_load"), "photos refused");
+    assert.equal(failed.message.event.url, "notes-app://bundle/index.html");
+  });
+
+  await check("show and hide report the window's state", async () => {
+    connection.send({ app: "notes", message: { type: "window", window_id: 2, command: { kind: "show" } } });
+    const shown = await connection.expect((line) => event("notes", 2, "state")(line) && line.message.event.visible, "shown");
+    assert.equal(shown.message.event.minimized, false);
+    connection.send({ app: "notes", message: { type: "window", window_id: 2, command: { kind: "hide" } } });
+    await connection.expect((line) => event("notes", 2, "state")(line) && !line.message.event.visible, "hidden");
+    connection.send({ app: "notes", message: { type: "window", window_id: 2, command: { kind: "set_fullscreen", fullscreen: true } } });
+    const full = await connection.expect((line) => event("notes", 2, "state")(line) && line.message.event.fullscreen, "fullscreen");
+    assert.equal(full.message.event.visible, false);
+  });
+
+  await check("an app's dark theme reaches its pages", async () => {
+    connection.send({ app: "notes", message: { type: "set_theme", source: "dark" } });
+    const dark = await run(connection, "notes", 1, "new Promise((done) => setTimeout(() => done(matchMedia('(prefers-color-scheme: dark)').matches), 100))");
+    assert.equal(dark.result, true);
+    connection.send({ app: "notes", message: { type: "set_theme", source: "light" } });
+    const light = await run(connection, "notes", 1, "new Promise((done) => setTimeout(() => done(matchMedia('(prefers-color-scheme: dark)').matches), 100))");
+    assert.equal(light.result, false);
+  });
+
+  await check("the clipboard keeps what an app writes", async () => {
+    connection.send({ app: "notes", message: { type: "request", request_id: ++request_id, request: { kind: "write_clipboard", text: "copied text" } } });
+    assert.equal((await connection.expect(response("notes", request_id), "write_clipboard")).message.ok, true);
+    connection.send({ app: "notes", message: { type: "request", request_id: ++request_id, request: { kind: "read_clipboard" } } });
+    assert.equal((await connection.expect(response("notes", request_id), "read_clipboard")).message.result, "copied text");
+  });
+
+  await check("a request the host does not know fails plainly", async () => {
+    connection.send({ app: "notes", message: { type: "request", request_id: ++request_id, request: { kind: "make_coffee" } } });
+    const refused = await connection.expect(response("notes", request_id), "refusal");
+    assert.equal(refused.message.ok, false);
+    assert.match(refused.message.error, /make_coffee/);
+  });
+
   await check("an app id that is not a plain name is refused", async () => {
     connection.send({ attach: { app: "../escape", name: "Escape" } });
     connection.send({ attach: { app: "late", name: "Late" } });
@@ -197,8 +307,60 @@ try {
   });
 } finally {
   if (child.exitCode === null) child.kill("SIGKILL");
-  rmSync(root, { recursive: true, force: true });
 }
+
+// A host started for one app: the plain protocol over its standard input and output.
+await check("a host started for one app speaks the plain protocol over its standard input and output", async () => {
+  const own = spawn(host_binary, ["--stdio"], { env: { ...environment, WPE_NODE_APP_ID: "solo", WPE_NODE_APP_NAME: "Solo" }, stdio: ["pipe", "pipe", "inherit"] });
+  try {
+    const lines = [];
+    const waiting = [];
+    createInterface({ input: own.stdout }).on("line", (line) => {
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      lines.push(message);
+      for (const wait of [...waiting]) if (wait.match(message)) {
+        waiting.splice(waiting.indexOf(wait), 1);
+        lines.splice(lines.indexOf(message), 1);
+        wait.resolve(message);
+      }
+    });
+    const expect = (match, what) => {
+      const found = lines.find(match);
+      if (found) {
+        lines.splice(lines.indexOf(found), 1);
+        return Promise.resolve(found);
+      }
+      return new Promise((resolve, reject) => {
+        setTimeout(() => reject(new Error(`timed out waiting for ${what}; saw ${JSON.stringify(lines)}`)), 30000);
+        waiting.push({ match, resolve });
+      });
+    };
+    const send = (message) => own.stdin.write(`${JSON.stringify(message)}\n`);
+
+    const ready = await expect((message) => message.type === "ready", "ready");
+    assert.equal(ready.system_dark, false);
+    send({ type: "create_window", window_id: 1, settings: { title: "Solo", width: 320, height: 240 } });
+    send({ type: "window", window_id: 1, command: { kind: "load_url", url: page_url } });
+    await expect((message) => message.type === "window_event" && message.event.kind === "did_finish_load", "did_finish_load");
+    send({ type: "request", request_id: 1, request: { kind: "execute_javascript", window_id: 1, code: "localStorage.setItem('k', 'v'); document.title" } });
+    assert.equal((await expect((message) => message.type === "response" && message.request_id === 1, "response")).result, "Shared page");
+    // Its website data is where WebKit keeps it for a program named after the app.
+    assert.equal(existsSync(join(root, "data", "solo")), true);
+
+    const exited = new Promise((resolve) => own.once("exit", (code) => resolve(code)));
+    send({ type: "quit" });
+    assert.equal(await exited, 0);
+  } finally {
+    if (own.exitCode === null) own.kill("SIGKILL");
+  }
+});
+
+rmSync(root, { recursive: true, force: true });
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

@@ -13,3 +13,8 @@ HostServer *host_server_new(const char *path, GError **error);
 void host_server_stop(HostServer *server);
 void host_server_free(HostServer *server);
 G_DEFINE_AUTOPTR_CLEANUP_FUNC(HostServer, host_server_free)
+
+// Serves the app a host was started for over standard input and output, in the plain protocol, and quits loop when
+// the app hangs up. The app's own session is ready at once, with its website data where WebKit keeps it for a
+// program named after the app.
+void host_serve_stdio(GMainLoop *loop, const char *app_id, const char *app_name);
