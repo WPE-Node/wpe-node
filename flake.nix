@@ -102,9 +102,13 @@
               done
             ''}
           '';
+
+        # WPE WebKit for the host daemon; nixpkgs has none.
+        wpewebkit = pkgs.callPackage ./nix/wpewebkit.nix { };
       in
       {
         packages.default = wpe_node;
+        packages.wpewebkit = wpewebkit;
 
         lib = { inherit wrap_app; };
 

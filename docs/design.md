@@ -46,7 +46,11 @@ UI process for every running app. WebKit starts each page's web process and each
   first window does not pay for starting them.
 - **Why C, not Node:** the daemon runs GLib's main loop and moves a DMA-BUF per frame; keeping that out of libuv and out
   of any app's process keeps frames steady and lets the daemon outlive any app. It depends only on `wpe-webkit-2.0`,
-  `wpe-platform-2.0`, `glib-2.0` and `gio-2.0`, never on Node, so a Node upgrade cannot break it.
+  `wpe-platform-2.0`, `glib-2.0`, `gio-2.0` and `json-glib-1.0`, never on Node, so a Node upgrade cannot break it.
+- **Keeping C safe:** the daemon parses what other processes send it, so it hand-rolls none of that. The protocol is read
+  and written with json-glib's `JsonParser` and `JsonBuilder`; the socket is a GIO `GSocketService` read line by line
+  with `g_data_input_stream_read_line_async`, on GLib's main loop with no manual polling; ownership uses `g_autoptr` and
+  `g_autofree`; and the daemon's tests run under AddressSanitizer and UndefinedBehaviorSanitizer in CI.
 - **Backends:** Wayland on desktops, DRM to draw straight to a screen with no compositor, and headless for tests and
   servers, chosen by `WPE_DISPLAY`. X11 is not planned; if wanted, it belongs in an out-of-tree WPEPlatform plugin.
 - **Replaces** today's window host (a GJS program on GTK 3 and WebKitGTK 4.1) once it reaches parity; the protocol stays
