@@ -1,64 +1,15 @@
 {
-  "name": "@x-tech-laboratories/x-webview",
-  "version": "0.1.0",
-  "description": "Runs Electron apps on the system WebKit, drawing through the GPU on devices Chromium cannot use",
-  "license": "GPL-3.0-or-later",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/x-tech-laboratories/X-WebView.git"
-  },
+  "name": "wpe-node-workspace",
+  "private": true,
   "type": "module",
-  "engines": {
-    "node": ">=24"
-  },
-  "files": [
-    "dist"
+  "workspaces": [
+    "packages/core",
+    "packages/desktop"
   ],
-  "bin": {
-    "x-webview": "dist/node/cli.js"
-  },
-  "exports": {
-    "./electron": {
-      "types": "./dist/node/electron.d.ts",
-      "default": "./dist/node/electron.js"
-    },
-    "./register": "./dist/node/register.js",
-    "./host": {
-      "types": "./dist/node/host_link.d.ts",
-      "default": "./dist/node/host_link.js"
-    },
-    "./runtime": {
-      "types": "./dist/node/runtime.d.ts",
-      "default": "./dist/node/runtime.js"
-    },
-    "./worker": {
-      "types": "./dist/node/worker_link.d.ts",
-      "default": "./dist/node/worker_link.js"
-    },
-    "./cli": {
-      "types": "./dist/node/cli.d.ts",
-      "default": "./dist/node/cli.js"
-    }
-  },
   "scripts": {
-    "build": "tsc -b && chmod +x dist/node/cli.js",
-    "test": "vitest run",
-    "coverage": "vitest run --coverage",
-    "lint": "oxlint",
-    "prepare": "npm run build"
-  },
-  "dependencies": {
-    "esbuild-wasm": "^0.28.2"
-  },
-  "devDependencies": {
-    "@girs/giounix-2.0": "^5.6.0",
-    "@girs/gjs": "^5.6.0",
-    "@girs/gtk-3.0": "^5.6.0",
-    "@girs/webkit2-4.1": "^5.6.0",
-    "@types/node": "^24.19.2",
-    "@vitest/coverage-v8": "^5.1.1",
-    "oxlint": "^1.94.0",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "coverage": "npm run coverage --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present"
   }
 }

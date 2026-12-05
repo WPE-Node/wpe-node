@@ -19,5 +19,5 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm run coverage
-      - run: git diff --exit-code vitest.config.ts
+      - run: git diff --exit-code packages/core/vitest.config.ts
       - run: npm run lint
