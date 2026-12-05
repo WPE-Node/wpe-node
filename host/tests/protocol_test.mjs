@@ -243,6 +243,19 @@ try {
     assert.equal(full.message.event.visible, false);
   });
 
+  await check("a window takes an input region and layer changes, and stays usable", async () => {
+    const command = (body) => connection.send({ app: "notes", message: { type: "window", window_id: 2, command: body } });
+    command({ kind: "set_input_region", rects: [{ x: 0, y: 0, width: 100, height: 40 }] });
+    command({ kind: "set_input_region", rects: [] });
+    command({ kind: "set_input_region", rects: null });
+    command({ kind: "set_layer", layer: { layer: "top", anchor: ["top", "left", "right"], exclusive_zone: 40, keyboard: "on_demand", margin: [1, 2, 3, 4] } });
+    command({ kind: "show" });
+    await connection.expect((line) => event("notes", 2, "state")(line) && line.message.event.visible, "shown after set_layer");
+    command({ kind: "set_layer", layer: null });
+    command({ kind: "set_background", color: "#00000000" });
+    assert.equal((await run(connection, "notes", 2, "'still drawing'")).result, "still drawing");
+  });
+
   await check("an app's dark theme reaches its pages", async () => {
     connection.send({ app: "notes", message: { type: "set_theme", source: "dark" } });
     const dark = await run(connection, "notes", 1, "new Promise((done) => setTimeout(() => done(matchMedia('(prefers-color-scheme: dark)').matches), 100))");

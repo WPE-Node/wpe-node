@@ -48,26 +48,26 @@ Measured on a PinePhone with the earlier WebKitGTK host, frames per second:
 
 ## Compatibility
 
-| Electron API                     | State                                                                                  |
-| -------------------------------- | -------------------------------------------------------------------------------------- |
-| `app`                            | Paths, lifecycle, events, single instance lock, relaunch, locale                       |
-| `BrowserWindow`                  | Windows, showing, state, size, title, background, events; position is the compositor's |
-| `webContents`                    | Loading, `send`, `executeJavaScript`, window open handler, navigation events           |
-| `ipcMain`, `ipcRenderer`         | `handle`, `invoke`, `send`, `on`; no `sendSync`                                        |
-| `contextBridge`                  | `exposeInMainWorld`; the preload runs in the page's own world                          |
-| `dialog`                         | Open and save through the desktop portal; message and error boxes; no synchronous ones |
-| `shell`                          | `openExternal`, `openPath`, `showItemInFolder`, `trashItem`                            |
-| `nativeTheme`                    | `themeSource` and `shouldUseDarkColors`, following the desktop's light or dark setting |
-| `screen`                         | Displays, work areas and scale factors                                                 |
-| `Notification`                   | Through the desktop's notification service                                             |
-| `clipboard`                      | Text; `readText` answers with the last text known to the app                           |
-| `powerMonitor`                   | Present; idle time reads as 0                                                          |
-| `Menu`, `Tray`, `globalShortcut` | Present and inert, since phone shells have no menu bar or tray                         |
-| `session`                        | `fetch` with `setCertificateVerifyProc` deciding on servers no known authority signs   |
-| `protocol`                       | `handle` and `registerSchemesAsPrivileged` serve the page the app's own URL schemes    |
-| `autoUpdater`                    | Present and inert                                                                      |
-| `safeStorage`                    | Not available                                                                          |
-| Chromium-only web APIs           | Not available: File System Access, Web Serial, WebUSB, Web Bluetooth                   |
+| Electron API                     | State                                                                                                                      |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `app`                            | Paths, lifecycle, events, single instance lock, relaunch, locale                                                           |
+| `BrowserWindow`                  | Windows, showing, state, size, title, background, transparency, shape, click-through, events; position is the compositor's |
+| `webContents`                    | Loading, `send`, `executeJavaScript`, window open handler, navigation events                                               |
+| `ipcMain`, `ipcRenderer`         | `handle`, `invoke`, `send`, `on`; no `sendSync`                                                                            |
+| `contextBridge`                  | `exposeInMainWorld`; the preload runs in the page's own world                                                              |
+| `dialog`                         | Open and save through the desktop portal; message and error boxes; no synchronous ones                                     |
+| `shell`                          | `openExternal`, `openPath`, `showItemInFolder`, `trashItem`                                                                |
+| `nativeTheme`                    | `themeSource` and `shouldUseDarkColors`, following the desktop's light or dark setting                                     |
+| `screen`                         | Displays, work areas and scale factors                                                                                     |
+| `Notification`                   | Through the desktop's notification service                                                                                 |
+| `clipboard`                      | Text; `readText` answers with the last text known to the app                                                               |
+| `powerMonitor`                   | Present; idle time reads as 0                                                                                              |
+| `Menu`, `Tray`, `globalShortcut` | Present and inert, since phone shells have no menu bar or tray                                                             |
+| `session`                        | `fetch` with `setCertificateVerifyProc` deciding on servers no known authority signs                                       |
+| `protocol`                       | `handle` and `registerSchemesAsPrivileged` serve the page the app's own URL schemes                                        |
+| `autoUpdater`                    | Present and inert                                                                                                          |
+| `safeStorage`                    | Not available                                                                                                              |
+| Chromium-only web APIs           | Not available: File System Access, Web Serial, WebUSB, Web Bluetooth                                                       |
 
 ## One host for many apps
 
@@ -93,6 +93,9 @@ new BrowserWindow({
 `layer` is `background`, `bottom`, `top` or `overlay`; `anchor` lists the edges it holds to, and a pair of opposite
 edges stretches it between them; `exclusive_zone` keeps that much of the screen clear of other windows; `keyboard` is
 `none`, `exclusive` or `on_demand`; `margin` is `[top, right, bottom, left]`.
+`win.setWpeNodeLayer(settings)` changes them in place, keeping the page; `null` makes it an ordinary window again.
+Electron's `transparent: true` (or a `backgroundColor` with alpha), `setShape` and `setIgnoreMouseEvents` give a shell
+window a see-through background and limit which part of it takes the pointer, for floating docks, popups and overlays.
 
 A desktop that runs many apps in one process can also start a `SharedHost` of its own and attach every app to it:
 

@@ -17,6 +17,7 @@
   json-glib,
   libsoup_3,
   libxkbcommon,
+  wayland,
   wpewebkit,
   sanitize ? false,
 }:
@@ -29,7 +30,7 @@ stdenv.mkDerivation {
   # The wrapper gives WebKit's network process TLS (glib-networking) and pages a MIME database for file:// URLs.
   nativeBuildInputs = [ meson ninja pkg-config wrapGAppsNoGuiHook ];
   # libxkbcommon: WPE Platform's headers include it, but the WPE package does not propagate it yet.
-  buildInputs = [ glib glib-networking json-glib libsoup_3 libxkbcommon shared-mime-info wpewebkit ];
+  buildInputs = [ glib glib-networking json-glib libsoup_3 libxkbcommon shared-mime-info wayland wpewebkit ];
   nativeCheckInputs = [ nodejs ];
 
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];

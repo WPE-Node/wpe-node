@@ -103,6 +103,36 @@ describe("BrowserWindow", () => {
     window.destroy();
   });
 
+  it("makes a transparent window, takes input only where its shape is, and changes its layer in place", async () => {
+    const window = new BrowserWindow({ width: 300, height: 200, show: false, transparent: true });
+    await window.loadURL("about:blank");
+    window.setShape([{ x: 0, y: 0, width: 100, height: 50 }]);
+    window.setIgnoreMouseEvents(true);
+    window.setIgnoreMouseEvents(false);
+    window.setShape([]);
+    window.setBackgroundColor("#80ff0000");
+    window.setWpeNodeLayer({ layer: "overlay", anchor: ["bottom"] });
+    window.setWpeNodeLayer(null);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const messages = await host_messages();
+    const created = messages.find((message) => message.type === "create_window" && message.window_id === window.id) as unknown as { settings: { background: string } };
+    const commands = messages.flatMap((message) => (message.type === "window" && message.window_id === window.id ? [message.command] : [])) as { kind: string }[];
+
+    expect(created.settings.background).toBe("#00000000");
+    expect(commands.filter((command) => command.kind === "set_input_region")).toEqual([
+      { kind: "set_input_region", rects: [{ x: 0, y: 0, width: 100, height: 50 }] },
+      { kind: "set_input_region", rects: [] },
+      { kind: "set_input_region", rects: [{ x: 0, y: 0, width: 100, height: 50 }] },
+      { kind: "set_input_region", rects: null },
+    ]);
+    expect(commands).toContainEqual({ kind: "set_background", color: "#ff000080" });
+    expect(commands.filter((command) => command.kind === "set_layer")).toEqual([
+      { kind: "set_layer", layer: { layer: "overlay", anchor: ["bottom"] } },
+      { kind: "set_layer", layer: null },
+    ]);
+    window.destroy();
+  });
+
   it("rejects a load that fails", async () => {
     const window = new BrowserWindow({ show: false });
 
@@ -312,6 +342,17 @@ describe("inert parts", () => {
     expect(window.getParentWindow()).toBeNull();
     expect(window.getChildWindows()).toEqual([]);
     window.destroy();
+  });
+});
+
+describe("colours", () => {
+  it("turns Electron's alpha-first hex colours into CSS's alpha-last ones and leaves the rest", async () => {
+    const { css_color } = await import("../src/node/windows.ts");
+    expect(css_color("#80ff0000")).toBe("#ff000080");
+    expect(css_color("#8f00")).toBe("#f008");
+    expect(css_color("#ff0000")).toBe("#ff0000");
+    expect(css_color("rebeccapurple")).toBe("rebeccapurple");
+    expect(css_color(undefined)).toBeUndefined();
   });
 });
 
