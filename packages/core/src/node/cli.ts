@@ -35,10 +35,14 @@ export function find_app(target: string): AppEntry {
 
 // Node's compiled code for an app's modules, kept between launches: compiling them is most of an app's start on a phone.
 // NODE_COMPILE_CACHE picks the folder, or $XDG_CACHE_HOME/wpe-node/compile-cache; WPE_NODE_COMPILE_CACHE=0 turns it off.
-export function use_compile_cache(environment: NodeJS.ProcessEnv = process.env): string | null {
-  if (environment.WPE_NODE_COMPILE_CACHE === "0" || !module.enableCompileCache) return null;
-  const folder = environment.NODE_COMPILE_CACHE || join(environment.XDG_CACHE_HOME || join(homedir(), ".cache"), "wpe-node", "compile-cache");
-  return module.enableCompileCache(folder).directory ?? null;
+export function compile_cache_folder(environment: NodeJS.ProcessEnv = process.env): string | null {
+  if (environment.WPE_NODE_COMPILE_CACHE === "0") return null;
+  return environment.NODE_COMPILE_CACHE || join(environment.XDG_CACHE_HOME || join(homedir(), ".cache"), "wpe-node", "compile-cache");
+}
+
+export function use_compile_cache(environment: NodeJS.ProcessEnv = process.env): void {
+  const folder = compile_cache_folder(environment);
+  if (folder && module.enableCompileCache) module.enableCompileCache(folder);
 }
 
 // Node writes the cache as the process exits, which an app ended by a signal never does; this writes what it has so far.

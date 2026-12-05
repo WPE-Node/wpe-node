@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 
-import { find_app, use_compile_cache, use_working_directory } from "../src/node/cli.ts";
+import { compile_cache_folder, find_app, use_working_directory } from "../src/node/cli.ts";
 
 const run = promisify(execFile);
 const cli = new URL("../src/node/cli.ts", import.meta.url).pathname;
@@ -119,19 +119,17 @@ describe("an app's working directory", () => {
 });
 
 describe("the compile cache", () => {
-  it("is off when asked", () => {
-    expect(use_compile_cache({ WPE_NODE_COMPILE_CACHE: "0" })).toBeNull();
+  it("is in the folder given, or under the cache folder, or off when asked", () => {
+    expect(compile_cache_folder({ NODE_COMPILE_CACHE: "/var/cache/apps" })).toBe("/var/cache/apps");
+    expect(compile_cache_folder({ XDG_CACHE_HOME: "/home/someone/.cache" })).toBe("/home/someone/.cache/wpe-node/compile-cache");
+    expect(compile_cache_folder({ WPE_NODE_COMPILE_CACHE: "0", NODE_COMPILE_CACHE: "/var/cache/apps" })).toBeNull();
   });
 
-  it("keeps an app's compiled modules in the folder it is given, or under the cache folder", async () => {
+  it("is turned on for the process", async () => {
     const folder = await mkdtemp(join(tmpdir(), "wpe-node-cache-"));
-    const folder_for = async (environment: Record<string, string>): Promise<string> => {
-      const script = `import { use_compile_cache } from ${JSON.stringify(cli)}; console.log(use_compile_cache(${JSON.stringify(environment)}));`;
-      return (await run(process.execPath, ["--input-type=module", "-e", script])).stdout.trim();
-    };
-
-    // Node may answer with its per-version subfolder inside it.
-    expect((await folder_for({ NODE_COMPILE_CACHE: join(folder, "given") })).startsWith(join(folder, "given"))).toBe(true);
-    expect((await folder_for({ XDG_CACHE_HOME: folder })).startsWith(join(folder, "wpe-node", "compile-cache"))).toBe(true);
+    const script = `import module from "node:module"; import { use_compile_cache } from ${JSON.stringify(cli)};
+      use_compile_cache({ NODE_COMPILE_CACHE: ${JSON.stringify(folder)} }); console.log(module.getCompileCacheDir?.() ?? "");`;
+    const { stdout } = await run(process.execPath, ["--input-type=module", "-e", script], { env: { ...process.env, NODE_COMPILE_CACHE: "" } });
+    expect(stdout.trim().startsWith(folder)).toBe(true);
   });
 });
