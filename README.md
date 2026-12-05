@@ -101,24 +101,24 @@ media, no legacy libwpe API, with the WPE Platform's Wayland, DRM and headless b
 Unless `SSL_CERT_DIR` is already set, the launcher sets it to `/etc/ssl/certs`, so Node trusts the system's certificate
 authorities, including those a NixOS configuration adds.
 
-## Handing an app to a running host
+## Handing an app to a platform's app runner
 
-When a WPE-Node host is running (a desktop that runs many apps, or the shared WPE host daemon once it exists), the
-`wpe-node` command hands the app to it over `$XDG_RUNTIME_DIR/wpe-node/host.sock` instead of starting a runtime of its
-own, and stays until the app ends, so a desktop file, autostart or terminal still sees the app run and exit. With no
-host listening, the app runs on its own as before. The request is one JSON line, `{ "v": 1, "target", "args", "cwd" }`;
-the host answers `{ "started": id }` then `{ "ended": code }`, or `{ "running": true }` when the app already runs there,
-or `{ "error": message }`.
+A platform that runs apps its own way (a desktop that runs trusted apps as worker threads, say) listens on
+`$XDG_RUNTIME_DIR/wpe-node/launch.sock`. When something listens there, the `wpe-node` command hands the app to it instead
+of running it, and stays until the app ends, so a desktop file, autostart or terminal still sees the app run and exit.
+With nothing listening, as on an ordinary desktop, the command runs the app itself. The request is one JSON line,
+`{ "v": 1, "target", "args", "cwd" }`; the runner answers `{ "started": id }` then `{ "ended": code }`, or
+`{ "running": true }` when the app already runs there, or `{ "error": message }`.
 
 ## Settings
 
-| Variable              | Effect                                                           |
-| --------------------- | ---------------------------------------------------------------- |
-| `WPE_NODE_RENDERING`  | `hybrid`, `gpu` or `software`                                    |
-| `WPE_NODE_TIMING`     | `1` logs each step of startup and the page's own load times      |
-| `WPE_NODE_CONSOLE`    | `1` prints the page's console messages                           |
-| `WPE_NODE_GJS`        | The `gjs` to run the window host with                            |
-| `WPE_NODE_STANDALONE` | `1` runs the app on its own even when a WPE-Node host is running |
+| Variable              | Effect                                                      |
+| --------------------- | ----------------------------------------------------------- |
+| `WPE_NODE_RENDERING`  | `hybrid`, `gpu` or `software`                               |
+| `WPE_NODE_TIMING`     | `1` logs each step of startup and the page's own load times |
+| `WPE_NODE_CONSOLE`    | `1` prints the page's console messages                      |
+| `WPE_NODE_GJS`        | The `gjs` to run the window host with                       |
+| `WPE_NODE_STANDALONE` | `1` runs the app itself even when an app runner listens     |
 
 ## Development
 

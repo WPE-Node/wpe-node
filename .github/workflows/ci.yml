@@ -21,3 +21,17 @@ jobs:
       - run: npm run coverage
       - run: git diff --exit-code packages/core/vitest.config.ts
       - run: npm run lint
+
+  # The host daemon, built and tested against WPE WebKit from the project's release cache, plain and sanitized.
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+        with:
+          extra_nix_config: |
+            extra-substituters = https://github.com/WPE-Node/wpe-node/releases/download/nix-cache
+            extra-trusted-public-keys = ${{ vars.NIX_CACHE_PUBLIC_KEY }}
+      # WPE takes hours to build: it must come from the cache, so fail fast if it is not there.
+      - run: nix build --max-jobs 0 -L .#wpewebkit .#wpewebkit.dev
+      - run: nix build -L .#host .#checks.x86_64-linux.host_sanitized

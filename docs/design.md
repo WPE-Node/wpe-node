@@ -109,11 +109,24 @@ DRM or headless backend, or one a platform supplies); everything above belongs t
   that trusts its apps may run them as worker threads in one process instead, saving a Node process per app; the core
   keeps the pieces that make the Electron module work inside a worker, but never chooses workers itself.
 
+## Sockets
+
+Two sockets, with different owners, both in `$XDG_RUNTIME_DIR/wpe-node/`:
+
+| Socket        | Listener                               | Who connects            | What for                                     |
+| ------------- | -------------------------------------- | ----------------------- | -------------------------------------------- |
+| `wpe.sock`    | The WPE host daemon                    | Each app's main process | Windows: attach, open, load, run JavaScript  |
+| `launch.sock` | A platform's app runner, if it has one | The `wpe-node` command  | Launches: run this app, report its exit code |
+
+The daemon only draws; it never starts or stops apps, so it needs no process management and no Node. Starting apps is
+the app runner's job. With the default runner nobody listens on `launch.sock`: the `wpe-node` command is already a
+`node` process, so it becomes the app and attaches to `wpe.sock`, starting the daemon if none runs.
+
 ## Launch hand-off
 
-When the daemon is running, the `wpe-node` command hands the app to it instead of starting a second one: it connects to
-`$XDG_RUNTIME_DIR/wpe-node/host.sock`, sends `{ v: 1, target, args, cwd }`, and reports the replies (`started`, `ended`,
-`running`, `error`). `WPE_NODE_STANDALONE=1` skips the hand-off and runs the app on its own.
+When a platform's app runner listens on `launch.sock`, the `wpe-node` command hands the app to it instead of running
+it: it sends `{ v: 1, target, args, cwd }` and reports the replies (`started`, `ended`, `running`, `error`), standing
+for the app until it ends. `WPE_NODE_STANDALONE=1` skips the hand-off and runs the app itself.
 
 ## Security
 
