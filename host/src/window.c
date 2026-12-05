@@ -237,10 +237,12 @@ static void attach_toplevel(Window *window) {
 // Hides a window by dropping its toplevel; the page keeps its size, so it lays out as it will be shown.
 static void detach_toplevel(Window *window) {
     WPEView *view = wpe_view_of(window);
-    if (!view || !wpe_view_get_toplevel(view))
+    if (!view)
         return;
     int width = window->width, height = window->height;
-    wpe_view_set_toplevel(view, NULL);
+    // A new view has no toplevel yet (see desktop_start), and is given its size here all the same.
+    if (wpe_view_get_toplevel(view))
+        wpe_view_set_toplevel(view, NULL);
     if (width > 0 && height > 0)
         wpe_view_resized(view, width, height);
 }
