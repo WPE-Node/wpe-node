@@ -1,9 +1,11 @@
-// The main process's line to a window host: the protocol over any connection, a host of the app's own, and a host shared by many apps.
+// The main process's line to a window host: the protocol over any connection, a host of the app's own, a host shared by
+// many apps, and the host daemon on its socket.
 
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { createConnection, type Socket } from "node:net";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
 
 import type { DisplayInfo, HostMessage, HostRequest, MainMessage, SharedHostLine, SharedMainLine } from "../shared/protocol.ts";
 
@@ -17,16 +19,12 @@ export function rendering_mode(value: string | undefined): RenderingMode {
   return value === "gpu" || value === "software" ? value : "hybrid";
 }
 
-// The host's environment for a rendering mode: hybrid draws pages on the CPU and composites them on the GPU, which measured fastest on GLES 2.0 phones.
+// The host's environment for a rendering mode: hybrid draws pages on the CPU and composites them on the GPU, which
+// measured fastest on GLES 2.0 phones; software keeps the GPU out entirely.
 export function host_environment(base: NodeJS.ProcessEnv, mode: RenderingMode, app_name: string): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = { ...base, WPE_NODE_RENDERING: mode, WPE_NODE_APP_NAME: app_name, WPE_NODE_APP_ID: app_name };
-  if (mode === "software") {
-    environment.WEBKIT_DISABLE_COMPOSITING_MODE = "1";
-    return environment;
-  }
-  delete environment.WEBKIT_DISABLE_COMPOSITING_MODE;
-  environment.GDK_GL ??= "gles";
   environment.WEBKIT_SKIA_ENABLE_CPU_RENDERING = mode === "gpu" ? "0" : "1";
+  if (mode === "software") environment.LIBGL_ALWAYS_SOFTWARE = "1";
   return environment;
 }
 
@@ -141,33 +139,36 @@ export class ProtocolHostLink extends EventEmitter implements HostLink {
 // ============================================================================
 
 export interface SpawnHostOptions {
-  gjs: string;
+  // The wpe-node-host program.
+  host: string;
   environment: NodeJS.ProcessEnv;
-  host_script?: string;
 }
 
+const missing_host_hint = "is wpe-node-host installed, or WPE_NODE_HOST set to it?";
+
 function start_host_process(options: SpawnHostOptions): ChildProcessWithoutNullStreams {
-  const host_script = options.host_script ?? fileURLToPath(new URL("../host/main.js", import.meta.url));
-  const child = spawn(options.gjs, ["-m", host_script], { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(options.host, ["--stdio"], { env: options.environment, stdio: ["pipe", "pipe", "pipe"] });
   child.stderr.pipe(process.stderr);
   // A host going down stops reading before it exits, so a write in between fails; its exit is what reports the loss.
   child.stdin.on("error", () => undefined);
   return child;
 }
 
-const missing_host_hint = "is gjs with GTK 3 and WebKitGTK 4.1 installed?";
-
-// Starts a GJS window host for this app alone and links to it over its standard input and output.
-export function spawn_host(options: SpawnHostOptions): HostLink {
+// The two directions of a host started for this app alone, over its standard input and output.
+function own_host_connection(options: SpawnHostOptions): HostConnection {
   const child = start_host_process(options);
-  const connection: HostConnection = {
+  return {
     write: (line) => void (child.stdin.writable && child.stdin.write(line)),
     end: () => void child.stdin.end(),
     on_line: (listener) => void createInterface({ input: child.stdout }).on("line", listener),
     on_close: (listener) => void child.once("exit", listener),
     on_error: (listener) => void child.once("error", listener),
   };
-  return new ProtocolHostLink(connection, (code) => `The window host stopped before it was ready (exit code ${code}); ${missing_host_hint}`);
+}
+
+// Starts a WPE host for this app alone and links to it over its standard input and output.
+export function spawn_host(options: SpawnHostOptions): HostLink {
+  return new ProtocolHostLink(own_host_connection(options), (code) => `The window host stopped before it was ready (exit code ${code}); ${missing_host_hint}`);
 }
 
 // ============================================================================
@@ -180,23 +181,35 @@ interface AttachedApp {
   closed: boolean;
 }
 
-// One GJS window host for many apps. Each app attaches as a session of its own, with its own windows and website data,
-// and gets a link that speaks the same protocol as a host of its own, so the electron module cannot tell the two apart.
+// One WPE host for many apps. Each app attaches as a session of its own, with its own windows and website data, and
+// gets a link that speaks the same protocol as a host of its own, so the electron module cannot tell the two apart.
+// The host is either started here, as a desktop that runs many apps does, or the daemon already listening on its
+// socket.
 export class SharedHost {
   readonly ready: Promise<void>;
-  #child: ChildProcessWithoutNullStreams;
+  #connection: HostConnection;
   #apps = new Map<string, AttachedApp>();
   #exit: { code: number | null; signal: NodeJS.Signals | null } | null = null;
 
-  constructor(options: SpawnHostOptions) {
-    this.#child = start_host_process(options);
+  // Starts a host for the apps of this process.
+  constructor(options: SpawnHostOptions);
+  // Uses a connection to a host that is already running; it is ready once connected.
+  constructor(options: { connection: HostConnection; connected: Promise<void> });
+  constructor(options: SpawnHostOptions | { connection: HostConnection; connected: Promise<void> }) {
+    const started = "host" in options;
+    this.#connection = started ? own_host_connection(options) : options.connection;
     let is_ready = false;
     this.ready = new Promise((resolve, reject) => {
-      this.#child.once("error", reject);
-      this.#child.once("exit", (code) => {
+      this.#connection.on_error(reject);
+      this.#connection.on_close((code) => {
         if (!is_ready) reject(new Error(`The shared window host stopped before it was ready (exit code ${code}); ${missing_host_hint}`));
       });
-      createInterface({ input: this.#child.stdout }).on("line", (line) => {
+      if (!started)
+        options.connected.then(() => {
+          is_ready = true;
+          resolve();
+        }, reject);
+      this.#connection.on_line((line) => {
         if (!line.trim()) return;
         let parsed: SharedHostLine | HostMessage;
         try {
@@ -219,7 +232,7 @@ export class SharedHost {
     });
     // A start that fails is reported to whoever awaits ready, not as an unhandled rejection.
     this.ready.catch(() => undefined);
-    this.#child.once("exit", (code, signal) => {
+    this.#connection.on_close((code, signal) => {
       this.#exit = { code, signal };
       for (const app of this.#apps.values()) close_app(app, code, signal);
       this.#apps.clear();
@@ -237,7 +250,7 @@ export class SharedHost {
     const app: AttachedApp = { line_listeners: [], close_listeners: [], closed: false };
     this.#apps.set(app_id, app);
     const connection: HostConnection = {
-      write: (line) => this.#write_raw(`{"app":${JSON.stringify(app_id)},"message":${line.trimEnd()}}\n`),
+      write: (line) => this.#connection.write(`{"app":${JSON.stringify(app_id)},"message":${line.trimEnd()}}\n`),
       end: () => {
         if (this.#apps.get(app_id) !== app) return;
         this.#apps.delete(app_id);
@@ -257,17 +270,13 @@ export class SharedHost {
     return connection;
   }
 
-  // Ends the host and every app's windows with it.
+  // Ends the host started here, and every app's windows with it; for the daemon, ends this process's link to it.
   stop(): void {
-    this.#child.stdin.end();
+    this.#connection.end();
   }
 
   #write(line: SharedMainLine): void {
-    this.#write_raw(`${JSON.stringify(line)}\n`);
-  }
-
-  #write_raw(text: string): void {
-    if (this.#child.stdin.writable) this.#child.stdin.write(text);
+    this.#connection.write(`${JSON.stringify(line)}\n`);
   }
 }
 
@@ -275,4 +284,72 @@ function close_app(app: AttachedApp, code: number | null, signal: NodeJS.Signals
   if (app.closed) return;
   app.closed = true;
   for (const listener of app.close_listeners) listener(code, signal);
+}
+
+// ============================================================================
+// The host daemon
+// ============================================================================
+
+// Where the host daemon listens: WPE_NODE_HOST_SOCKET when set (empty turns joining it off), else
+// $XDG_RUNTIME_DIR/wpe-node/wpe.sock.
+export function daemon_socket_path(environment: NodeJS.ProcessEnv): string | null {
+  if (environment.WPE_NODE_HOST_SOCKET !== undefined) return environment.WPE_NODE_HOST_SOCKET || null;
+  return environment.XDG_RUNTIME_DIR ? join(environment.XDG_RUNTIME_DIR, "wpe-node", "wpe.sock") : null;
+}
+
+// The two directions of a Unix socket connection.
+function socket_connection(socket: Socket): HostConnection {
+  // A daemon going down closes the socket; its close is what reports the loss.
+  socket.on("error", () => undefined);
+  return {
+    write: (line) => void (socket.writable && socket.write(line)),
+    end: () => void socket.end(),
+    // readline passes the socket's errors on, and the close reports them.
+    on_line: (listener) => void createInterface({ input: socket }).on("line", listener).on("error", () => undefined),
+    on_close: (listener) => void socket.once("close", () => listener(null, null)),
+    on_error: () => undefined,
+  };
+}
+
+// Connects to the host daemon at path; the promise settles once the daemon answers, or fails when nothing does.
+export function connect_daemon(path: string): { shared: SharedHost; connected: Promise<void> } {
+  const socket = createConnection(path);
+  const connected = new Promise<void>((resolve, reject) => {
+    socket.once("connect", () => resolve());
+    socket.once("error", reject);
+  });
+  connected.catch(() => undefined);
+  return { shared: new SharedHost({ connection: socket_connection(socket), connected }), connected };
+}
+
+// A connection whose other end is chosen later: what is written or listened for meanwhile is handed on then.
+function deferred_connection(): { connection: HostConnection; settle(target: HostConnection): void } {
+  let target: HostConnection | null = null;
+  const pending: ((target: HostConnection) => void)[] = [];
+  const later = (action: (target: HostConnection) => void) => (target ? action(target) : pending.push(action));
+  return {
+    connection: {
+      write: (line) => later((each) => each.write(line)),
+      end: () => later((each) => each.end()),
+      on_line: (listener) => later((each) => each.on_line(listener)),
+      on_close: (listener) => later((each) => each.on_close(listener)),
+      on_error: (listener) => later((each) => each.on_error(listener)),
+    },
+    settle(chosen) {
+      target = chosen;
+      for (const action of pending.splice(0)) action(chosen);
+    },
+  };
+}
+
+// Joins the host daemon at socket_path as app_id when the daemon answers there, or starts a host of the app's own when
+// nothing does, as on a desktop that runs no daemon or after one ended and left its socket behind.
+export function join_daemon_or_spawn(socket_path: string, app_id: string, name: string, own: SpawnHostOptions): HostLink {
+  const deferred = deferred_connection();
+  const { shared, connected } = connect_daemon(socket_path);
+  connected.then(
+    () => deferred.settle(shared.connect(app_id, name)),
+    () => deferred.settle(own_host_connection(own)),
+  );
+  return new ProtocolHostLink(deferred.connection, (code) => `The window host stopped before ${name} was ready (exit code ${code}); ${missing_host_hint}`);
 }

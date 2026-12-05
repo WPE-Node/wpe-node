@@ -21,7 +21,7 @@ WPE-Node is one repository with two packages and a native program:
 | Part                       | Where              | Package             | What it does                                                      |
 | -------------------------- | ------------------ | ------------------- | ----------------------------------------------------------------- |
 | Core                       | `packages/core`    | `wpe-node`          | Electron compatibility, the app runner, the platform driver API   |
-| WPE host daemon            | `host/` (planned)  | ships with the core | One native process that draws every app's windows with WPE WebKit |
+| WPE host daemon            | `host/`            | ships with the core | One native process that draws every app's windows with WPE WebKit |
 | Desktop integration module | `packages/desktop` | `@wpe-node/desktop` | The platform driver for ordinary Linux desktops                   |
 
 ### Core
@@ -46,15 +46,23 @@ UI process for every running app. WebKit starts each page's web process and each
   first window does not pay for starting them.
 - **Why C, not Node:** the daemon runs GLib's main loop and moves a DMA-BUF per frame; keeping that out of libuv and out
   of any app's process keeps frames steady and lets the daemon outlive any app. It depends only on `wpe-webkit-2.0`,
-  `wpe-platform-2.0`, `glib-2.0`, `gio-2.0` and `json-glib-1.0`, never on Node, so a Node upgrade cannot break it.
+  `wpe-platform-2.0`, `libsoup-3.0`, `glib-2.0`, `gio-2.0` and `json-glib-1.0`, never on Node, so a Node upgrade cannot break it.
 - **Keeping C safe:** the daemon parses what other processes send it, so it hand-rolls none of that. The protocol is read
   and written with json-glib's `JsonParser` and `JsonBuilder`; the socket is a GIO `GSocketService` read line by line
   with `g_data_input_stream_read_line_async`, on GLib's main loop with no manual polling; ownership uses `g_autoptr` and
   `g_autofree`; and the daemon's tests run under AddressSanitizer and UndefinedBehaviorSanitizer in CI.
 - **Backends:** Wayland on desktops, DRM to draw straight to a screen with no compositor, and headless for tests and
   servers, chosen by `WPE_DISPLAY`. X11 is not planned; if wanted, it belongs in an out-of-tree WPEPlatform plugin.
-- **Replaces** today's window host (a GJS program on GTK 3 and WebKitGTK 4.1) once it reaches parity; the protocol stays
-  the same, so the core's protocol tests keep guarding it.
+- **Replaced** the first window host, a GJS program on GTK 3 and WebKitGTK 4.1, speaking the same protocol.
+- **Two ways to run.** As the daemon on `wpe.sock`, for every app; or with `--stdio` for one app, started by that app
+  when no daemon runs. WPE names a process's windows once (the Wayland app id comes from the program name), so only a
+  host of the app's own gives its windows the app's id; in the daemon they all carry `wpe-node`. Giving each app's
+  windows its own id there needs an addition to WPE.
+- **What WPE does not have**, and what stands in: no title bars of its own (it asks the compositor, which GNOME refuses);
+  no dialog widgets (file dialogs go through the desktop portal, message boxes are a small page of the host's own); no
+  way to raise, unminimise or keep a minimum size for a toplevel (showing a hidden window gives it a fresh toplevel,
+  which also gives a refused close a working close button again, since WPE asks a toplevel to close only once); no
+  inspector window (`WEBKIT_INSPECTOR_HTTP_SERVER` serves one to a browser).
 
 ### Desktop integration module
 
@@ -150,9 +158,9 @@ an armv7 build) carries WebKit's licenses and its source, as Linux distributions
 
 1. Package WPE WebKit 2.54 for Nix (lean: no GStreamer, no legacy libwpe API), and add the launch hand-off.
 2. Define the platform driver API in the core and move today's desktop calls behind it; the desktop module implements it,
-   first with what the GJS host does today, then with portals and StatusNotifierItem.
+   first with what the host daemon does today, then with portals and StatusNotifierItem.
 3. Build the WPE host daemon: a spike that shows a page headless and over Wayland, then port the GJS host's behaviour to
-   it, speaking the existing protocol. Retire the GJS host at parity.
+   it, speaking the existing protocol, and retire the GJS host. (Done.)
 4. Publish `wpe-node`, then `@wpe-node/desktop` (the desktop module depends on the core, so the core goes first).
 5. Later: armv7 builds for small devices; an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
    File System Access, Web Bluetooth) for the apps that need them.

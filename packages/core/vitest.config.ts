@@ -8,9 +8,9 @@ export default defineConfig({
       include: ["src/node/**/*.ts", "src/shared/**/*.ts", "src/page/**/*.ts"],
       thresholds: {
         autoUpdate: (new_threshold) => Math.floor(new_threshold),
-        lines: 79,
+        lines: 80,
         statements: 77,
-        functions: 60,
+        functions: 62,
         branches: 68,
       },
     },

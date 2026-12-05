@@ -11,7 +11,7 @@ import type { HostMessage, MainMessage } from "../src/shared/protocol.ts";
 const fake_host = fileURLToPath(new URL("./support/fake_host.mjs", import.meta.url));
 
 async function started_host(log_file?: string): Promise<SharedHost> {
-  const shared = new SharedHost({ gjs: fake_host, environment: { ...process.env, FAKE_HOST_LOG: log_file ?? "" } });
+  const shared = new SharedHost({ host: fake_host, environment: { ...process.env, FAKE_HOST_LOG: log_file ?? "" } });
   await shared.ready;
   return shared;
 }
@@ -125,7 +125,7 @@ describe("SharedHost", () => {
   });
 
   it("explains a host that stops before it is ready", async () => {
-    const shared = new SharedHost({ gjs: process.execPath, environment: process.env });
+    const shared = new SharedHost({ host: process.execPath, environment: process.env });
 
     await expect(shared.ready).rejects.toThrow("shared window host stopped before it was ready");
   });

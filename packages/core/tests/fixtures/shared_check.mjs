@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { SharedHost } from "../../dist/node/host_link.js";
 
 const page = pathToFileURL(join(import.meta.dirname, "shared", "page.html")).href;
-const shared = new SharedHost({ gjs: process.env.WPE_NODE_GJS ?? "gjs", environment: process.env });
+const shared = new SharedHost({ host: process.env.WPE_NODE_HOST ?? "wpe-node-host", environment: process.env });
 await shared.ready;
 
 const open_window = (link) =>
