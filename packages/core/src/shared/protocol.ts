@@ -1,4 +1,4 @@
-// The messages the Node main process and the GJS window host send each other, one JSON object per line.
+// The messages the Node main process and the WPE host daemon send each other, one JSON object per line.
 
 // ============================================================================
 // Shapes

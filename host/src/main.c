@@ -5,10 +5,11 @@
 // `{ "app", "message" }` for that app's messages, `{ "detach": app }` to end it. Each app gets its own WebKit network
 // session, so its cookies and storage stay its own. The daemon answers with `{ "app", "message" }` lines.
 //
-// This is the step 5 spike: sessions, windows, loading, titles and executeJavaScript. Preloads, IPC, URL schemes and
-// dialogs arrive with the port of the GJS host.
+// With --stdio it serves one app instead, over its standard input and output in the plain protocol, the way an app run
+// on its own starts a host of its own: the host is named after the app (WPE_NODE_APP_ID), which is the app id the
+// desktop sees on its windows, and ends when the app hangs up.
 
-#include "host.h"
+#include "daemon.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -19,9 +20,11 @@
 
 static char *socket_option = NULL;
 static gboolean version_option = FALSE;
+static gboolean stdio_option = FALSE;
 
 static GOptionEntry option_entries[] = {
     {"socket", 's', 0, G_OPTION_ARG_FILENAME, &socket_option, "Listen on PATH instead of $XDG_RUNTIME_DIR/wpe-node/wpe.sock", "PATH"},
+    {"stdio", 0, 0, G_OPTION_ARG_NONE, &stdio_option, "Serve the one app that started this host, over standard input and output", NULL},
     {"version", 0, 0, G_OPTION_ARG_NONE, &version_option, "Print the version and exit", NULL},
     G_OPTION_ENTRY_NULL,
 };
@@ -73,6 +76,25 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+    // WPE names every window after the program, once, so the name comes before anything WPE does.
+    const char *app_id = g_getenv("WPE_NODE_APP_ID");
+    const char *app_name = g_getenv("WPE_NODE_APP_NAME");
+    if (stdio_option && app_id && *app_id)
+        g_set_prgname(app_id);
+    else
+        g_set_prgname("wpe-node");
+    g_set_application_name(stdio_option && app_name && *app_name ? app_name : "WPE-Node");
+
+    if (stdio_option) {
+        g_autoptr(GMainLoop) loop = g_main_loop_new(NULL, FALSE);
+        desktop_start();
+        host_serve_stdio(loop, g_get_prgname(), g_get_application_name());
+        g_unix_signal_add(SIGINT, on_signal, loop);
+        g_unix_signal_add(SIGTERM, on_signal, loop);
+        g_main_loop_run(loop);
+        return 0;
+    }
+
     g_autofree char *path = socket_option ? g_strdup(socket_option) : default_socket_path(&error);
     if (!path) {
         g_printerr("%s\n", error->message);
@@ -90,6 +112,7 @@ int main(int argc, char **argv) {
         g_printerr("Could not listen on %s: %s\n", path, error->message);
         return 1;
     }
+    desktop_start();
     g_unix_signal_add(SIGINT, on_signal, loop);
     g_unix_signal_add(SIGTERM, on_signal, loop);
 

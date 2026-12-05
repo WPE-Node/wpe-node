@@ -12,12 +12,13 @@ dependencies = [
   dependency('gio-2.0'),
   dependency('gio-unix-2.0'),
   dependency('json-glib-1.0'),
+  dependency('libsoup-3.0'),
   # WPE Platform's public headers include xkbcommon's.
   dependency('xkbcommon'),
 ]
 
 host = executable('wpe-node-host',
-  'src/main.c', 'src/server.c',
+  'src/main.c', 'src/server.c', 'src/protocol.c', 'src/window.c', 'src/requests.c', 'src/schemes.c', 'src/desktop.c',
   c_args: ['-DWPE_NODE_HOST_VERSION="@0@"'.format(meson.project_version()), '-DG_LOG_DOMAIN="wpe-node-host"'],
   dependencies: dependencies,
   install: true)

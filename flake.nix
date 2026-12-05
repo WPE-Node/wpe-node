@@ -28,20 +28,7 @@
           npmConfigHook = pkgs.importNpmLock.npmConfigHook;
           inherit nodejs;
 
-          nativeBuildInputs = with pkgs; [ makeWrapper wrapGAppsHook3 gobject-introspection ];
-
-          # The window host's libraries, TLS for WebKit's network process, and the GStreamer plugins pages play media with.
-          buildInputs = with pkgs; [
-            gjs
-            gtk3
-            webkitgtk_4_1
-            glib-networking
-            gsettings-desktop-schemas
-            gst_all_1.gstreamer
-            gst_all_1.gst-plugins-base
-            gst_all_1.gst-plugins-good
-            gst_all_1.gst-libav
-          ];
+          nativeBuildInputs = [ pkgs.makeWrapper ];
 
           buildPhase = ''
             runHook preBuild
@@ -61,16 +48,10 @@
             cp -r packages/core/dist packages/core/package.json node_modules $out/lib/wpe-node/
             makeWrapper ${nodejs}/bin/node $out/bin/wpe-node \
               --add-flags $out/lib/wpe-node/dist/node/cli.js \
-              --set WPE_NODE_GJS ${pkgs.gjs}/bin/gjs \
+              --set-default WPE_NODE_HOST ${host}/bin/wpe-node-host \
               --set WPE_NODE_LAUNCHER $out/bin/wpe-node \
               --set-default SSL_CERT_DIR /etc/ssl/certs
             runHook postInstall
-          '';
-
-          # The GTK wrapping is added to the one wrapper rather than layered as a second script.
-          dontWrapGApps = true;
-          postFixup = ''
-            wrapProgram $out/bin/wpe-node "''${gappsWrapperArgs[@]}"
           '';
 
           meta = {
@@ -123,7 +104,7 @@
         lib = { inherit wrap_app; };
 
         devShells.default = pkgs.mkShell {
-          packages = [ nodejs pkgs.gjs ];
+          packages = [ nodejs host ];
           inputsFrom = [ wpe_node ];
         };
       });

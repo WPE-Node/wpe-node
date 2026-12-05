@@ -1,4 +1,4 @@
-// BrowserWindow, its webContents and ipcMain, each window drawn by the GJS host and mirrored here so Electron's synchronous getters answer at once.
+// BrowserWindow, its webContents and ipcMain, each window drawn by the WPE host and mirrored here so Electron's synchronous getters answer at once.
 
 import { EventEmitter } from "node:events";
 import { resolve } from "node:path";

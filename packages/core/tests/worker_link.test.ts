@@ -9,7 +9,7 @@ const fake_host = fileURLToPath(new URL("./support/fake_host.mjs", import.meta.u
 const app_thread = new URL("./fixtures/worker/app_thread.ts", import.meta.url);
 
 async function started_host(): Promise<SharedHost> {
-  const shared = new SharedHost({ gjs: fake_host, environment: process.env });
+  const shared = new SharedHost({ host: fake_host, environment: process.env });
   await shared.ready;
   return shared;
 }

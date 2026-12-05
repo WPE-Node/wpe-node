@@ -34,4 +34,4 @@ jobs:
             extra-trusted-public-keys = ${{ vars.NIX_CACHE_PUBLIC_KEY }}
       # WPE takes hours to build: it must come from the cache, so fail fast if it is not there.
       - run: nix build --max-jobs 0 -L .#wpewebkit .#wpewebkit.dev
-      - run: nix build -L .#host .#checks.x86_64-linux.host_sanitized
+      - run: nix build -L .#host .#checks.x86_64-linux.host_sanitized .#default

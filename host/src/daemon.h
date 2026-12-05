@@ -1,0 +1,165 @@
+// What the daemon's parts share: connections, app sessions and windows, and the helpers that build protocol messages.
+//
+// Ownership: a connection owns its sessions; a session owns its network session, its windows and whatever its app has
+// in flight (page calls, navigation decisions, scheme requests). Connections, sessions and windows are reference
+// counted, because async work (reading a line, running JavaScript, a dialog) holds a reference until it finishes and
+// must then find a closed object marked as such, not freed.
+
+#pragma once
+
+#include "host.h"
+
+#include <json-glib/json-glib.h>
+
+typedef struct _Connection Connection;
+typedef struct _Session Session;
+typedef struct _Window Window;
+
+typedef enum { THEME_SYSTEM, THEME_LIGHT, THEME_DARK } ThemeSource;
+
+struct _Connection {
+    HostServer *server;      // the server it came to; NULL for the standard input and output
+    gboolean closed;
+    GIOStream *stream;       // the socket connection; NULL for the standard input and output
+    GDataInputStream *input;
+    GOutputStream *output;
+    GCancellable *cancellable;
+    GHashTable *sessions;    // app id -> Session*, one reference each
+    Session *own;            // a host started for one app: that app, speaking the plain protocol
+    GMainLoop *loop;         // a host started for one app ends with its connection
+};
+
+struct _Session {
+    Connection *connection;  // borrowed; NULL once the session has ended
+    char *app;               // NULL for the app a host was started for: its messages go unwrapped
+    char *name;
+    WebKitNetworkSession *network;
+    GHashTable *windows;     // window id -> Window*, one reference each
+    ThemeSource theme;
+    gint64 next_call_id;
+    GHashTable *calls;       // call id -> PageCall*: the page's ipcRenderer.invoke awaiting ipc_reply
+    gint64 next_decision_id;
+    GHashTable *decisions;   // decision id -> WebKitPolicyDecision*
+    GHashTable *schemes;     // the app's own URL schemes
+    gint64 next_scheme_request;
+    GHashTable *scheme_requests; // request id -> WebKitURISchemeRequest*
+};
+
+struct _Window {
+    Session *session;        // borrowed; NULL once the window is closed
+    gint64 id;
+    WebKitWebView *view;
+    WebKitUserContentManager *content;
+    char *title;
+    int width;
+    int height;
+    gboolean visible;
+    gboolean minimized;
+    gboolean maximized;
+    gboolean fullscreen;
+    gboolean shown_ready;
+    gboolean allow_next_navigation; // set by a load the app asked for, so its own navigation is not put to it again
+    gboolean toplevel_closed;       // the toplevel's close was asked once; WPE asks only once per toplevel
+};
+
+// ============================================================================
+// Reference counting (server.c, window.c)
+// ============================================================================
+
+Session *session_ref(Session *session);
+void session_unref(Session *session);
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(Session, session_unref)
+
+Window *window_ref(Window *window);
+void window_unref(Window *window);
+G_DEFINE_AUTOPTR_CLEANUP_FUNC(Window, window_unref)
+
+// ============================================================================
+// Messages (protocol.c)
+// ============================================================================
+
+// A host message `{ "type": type, ... }`; the caller adds members and hands the builder to finish_message.
+JsonBuilder *begin_message(const char *type);
+JsonNode *finish_message(JsonBuilder *builder);
+
+// A window event `{ "type": "window_event", "window_id", "event": { "kind": kind, ... } }`; the caller adds the
+// event's members and hands the builder to send_window_event.
+JsonBuilder *begin_window_event(Window *window, const char *kind);
+void send_window_event(Window *window, JsonBuilder *builder);
+// An event with no members, or one string member.
+void send_simple_event(Window *window, const char *kind, const char *member, const char *value);
+
+// Sends a message to the session's app, taking it. Nothing is sent once the session has ended.
+void send_to_app(Session *session, JsonNode *message);
+// Answers a request: with result (taken; NULL for none) or, when error is set, with that error.
+void send_response(Session *session, gint64 request_id, JsonNode *result, const char *error);
+
+// Writes one JSON line to a connection; a connection that cannot be written to is closed.
+void connection_write(Connection *connection, JsonNode *root);
+
+const char *string_member(JsonObject *object, const char *name);
+gint64 int_member(JsonObject *object, const char *name, gint64 fallback);
+gboolean bool_member(JsonObject *object, const char *name, gboolean fallback);
+JsonObject *object_member(JsonObject *object, const char *name);
+JsonArray *array_member(JsonObject *object, const char *name);
+
+// A hash table keyed by gint64 values it owns.
+GHashTable *int64_table_new(GDestroyNotify value_free);
+gint64 *int64_key(gint64 value);
+
+// ============================================================================
+// Sessions (server.c)
+// ============================================================================
+
+// Ends a connection and every session on it.
+void host_connection_close(Connection *connection);
+
+// Calls func on every session of every connection, for news every app hears, such as a theme or screen change.
+void foreach_session(void (*func)(Session *session, gpointer data), gpointer data);
+
+// ============================================================================
+// Windows (window.c)
+// ============================================================================
+
+void create_window(Session *session, JsonObject *message);
+void window_command(Session *session, JsonObject *message);
+// Ends a window: no more events, its view and toplevel released, `closed` sent when announce is set.
+void window_close(Window *window, gboolean announce);
+// The window a view belongs to, or NULL.
+Window *window_for_view(WebKitWebView *view);
+void report_state(Window *window);
+
+void page_call_free(gpointer call);
+void answer_page(Session *session, gint64 call_id, const char *reply);
+void settle_decision(Session *session, gint64 decision_id, gboolean allow);
+// Ends what a session has in flight: page calls get an error, decisions are refused.
+void session_drop_pending(Session *session);
+
+// Runs code in the page as Electron's executeJavaScript does and answers request_id with its value.
+void run_javascript(Window *window, const char *code, gint64 request_id);
+
+// ============================================================================
+// Requests (requests.c)
+// ============================================================================
+
+void handle_request(Session *session, JsonObject *message);
+
+// ============================================================================
+// URL schemes (schemes.c)
+// ============================================================================
+
+void register_scheme(Session *session, const char *scheme, gboolean secure, gboolean cors);
+void answer_scheme_request(Session *session, gint64 request_id, JsonObject *reply);
+void session_drop_scheme_requests(Session *session);
+
+// ============================================================================
+// The desktop: displays and theme (desktop.c)
+// ============================================================================
+
+void desktop_start(void);
+JsonNode *list_displays(void);
+gboolean desktop_system_dark(void);
+void set_session_theme(Session *session, ThemeSource theme);
+// The app whose window was focused last decides the light or dark look, which WPE keeps for the whole process.
+void follow_focus(Session *session);
+void forget_session_theme(Session *session);

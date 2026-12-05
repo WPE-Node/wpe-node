@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stands in for the GJS window host in tests: answers the protocol from Node and logs every message it gets to FAKE_HOST_LOG.
+// Stands in for the WPE host daemon in tests: answers the protocol from Node and logs every message it gets to FAKE_HOST_LOG.
 // Like the real host it also serves many apps, each attached as a session whose messages are wrapped with its id.
 import { appendFileSync, closeSync } from "node:fs";
 import { createInterface } from "node:readline";

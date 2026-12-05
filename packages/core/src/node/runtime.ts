@@ -1,11 +1,11 @@
 // What the electron module's parts share: the app's identity, its backend, the window host once started, and what the host last reported.
 
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { DisplayInfo, HostMessage, MainMessage } from "../shared/protocol.ts";
-import { host_environment, rendering_mode, spawn_host, type HostLink, type RenderingMode, type SharedHost } from "./host_link.ts";
+import { daemon_socket_path, host_environment, join_daemon_or_spawn, rendering_mode, spawn_host, type HostLink, type RenderingMode, type SharedHost } from "./host_link.ts";
 
 // ============================================================================
 // App identity
@@ -38,9 +38,14 @@ export interface Backend {
   exit(code: number): void;
 }
 
-// The app runs alone: it starts a window host of its own, and quitting ends its process.
+// The app runs on its own: it joins the host daemon when the desktop runs one, or else starts a host of its own; quitting
+// ends its process.
 export const standalone_backend: Backend = {
-  start_host: (app, rendering) => spawn_host({ gjs: process.env.WPE_NODE_GJS ?? "gjs", environment: host_environment(process.env, rendering, app.name) }),
+  start_host: (app, rendering) => {
+    const own = { host: process.env.WPE_NODE_HOST ?? "wpe-node-host", environment: host_environment(process.env, rendering, app.name) };
+    const socket = daemon_socket_path(process.env);
+    return socket && existsSync(socket) ? join_daemon_or_spawn(socket, app.name, app.name, own) : spawn_host(own);
+  },
   exit: (code) => void process.exit(code),
 };
 
