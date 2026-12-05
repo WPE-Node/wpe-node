@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { hand_to_host, launch_for, socket_path, type Launch } from "../src/node/handoff.ts";
+import { hand_to_runner, launch_for, socket_path, type Launch } from "../src/node/handoff.ts";
 
 const folders: string[] = [];
 const servers: Server[] = [];
@@ -20,8 +20,8 @@ function runtime_dir(): string {
   return folder;
 }
 
-// A stand-in for a running host: it records the launch it gets and answers as `answer` says.
-async function fake_host(runtime: string, answer: (launch: Launch, socket: Socket) => void): Promise<Launch[]> {
+// A stand-in for a platform's app runner: it records the launch it gets and answers as `answer` says.
+async function fake_runner(runtime: string, answer: (launch: Launch, socket: Socket) => void): Promise<Launch[]> {
   mkdirSync(join(runtime, "wpe-node"), { recursive: true });
   const launches: Launch[] = [];
   const server = createServer((socket) => {
@@ -37,7 +37,7 @@ async function fake_host(runtime: string, answer: (launch: Launch, socket: Socke
     });
   });
   servers.push(server);
-  await new Promise<void>((resolve) => server.listen(join(runtime, "wpe-node", "host.sock"), resolve));
+  await new Promise<void>((resolve) => server.listen(join(runtime, "wpe-node", "launch.sock"), resolve));
   return launches;
 }
 
@@ -59,86 +59,86 @@ describe("what the launcher hands over", () => {
     });
   });
 
-  it("finds the host's socket in the runtime folder", () => {
-    expect(socket_path({ XDG_RUNTIME_DIR: "/run/user/1000" })).toBe("/run/user/1000/wpe-node/host.sock");
+  it("finds the app runner's socket in the runtime folder", () => {
+    expect(socket_path({ XDG_RUNTIME_DIR: "/run/user/1000" })).toBe("/run/user/1000/wpe-node/launch.sock");
     expect(socket_path({})).toBeNull();
   });
 });
 
-describe("handing an app to a running host", () => {
+describe("handing an app to an app runner", () => {
   it("runs the app here when there is no session", async () => {
-    expect(await hand_to_host(app_launch, {})).toBeNull();
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime_dir() })).toBeNull();
+    expect(await hand_to_runner(app_launch, {})).toBeNull();
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime_dir() })).toBeNull();
   });
 
   it("runs the app here when a session left its socket behind", async () => {
     const runtime = runtime_dir();
     mkdirSync(join(runtime, "wpe-node"));
-    writeFileSync(join(runtime, "wpe-node", "host.sock"), "");
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
+    writeFileSync(join(runtime, "wpe-node", "launch.sock"), "");
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
   });
 
   it("runs the app here when asked to stand alone", async () => {
     const runtime = runtime_dir();
-    const launches = await fake_host(runtime, (_, socket) => socket.end('{"started":"app"}\n{"ended":0}\n'));
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime, WPE_NODE_STANDALONE: "1" })).toBeNull();
+    const launches = await fake_runner(runtime, (_, socket) => socket.end('{"started":"app"}\n{"ended":0}\n'));
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime, WPE_NODE_STANDALONE: "1" })).toBeNull();
     expect(launches).toEqual([]);
   });
 
-  it("stands for the app until it ends in the host, and exits as it did", async () => {
+  it("stands for the app until it ends in the runner, and exits as it did", async () => {
     const runtime = runtime_dir();
-    const launches = await fake_host(runtime, (_, socket) => {
+    const launches = await fake_runner(runtime, (_, socket) => {
       socket.write('{"started":"app"}\n');
       setTimeout(() => socket.end('{"ended":3}\n'), 50);
     });
 
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).toBe(3);
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBe(3);
     expect(launches).toEqual([app_launch]);
   });
 
   it("reads replies split across chunks", async () => {
     const runtime = runtime_dir();
-    await fake_host(runtime, (_, socket) => {
+    await fake_runner(runtime, (_, socket) => {
       socket.write('{"star');
       setTimeout(() => socket.write('ted":"app"}\n{"end'), 20);
       setTimeout(() => socket.end('ed":0}\n'), 40);
     });
 
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).toBe(0);
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBe(0);
   });
 
-  it("runs the app here when it already runs in the host", async () => {
+  it("runs the app here when it already runs in the runner", async () => {
     const runtime = runtime_dir();
-    await fake_host(runtime, (_, socket) => socket.end('{"running":true}\n'));
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
+    await fake_runner(runtime, (_, socket) => socket.end('{"running":true}\n'));
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
   });
 
-  it("runs the app here when the host closes before taking it", async () => {
+  it("runs the app here when the runner closes before taking it", async () => {
     const runtime = runtime_dir();
-    await fake_host(runtime, (_, socket) => socket.end());
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
+    await fake_runner(runtime, (_, socket) => socket.end());
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBeNull();
   });
 
-  it("fails when the host goes away while running the app", async () => {
+  it("fails when the runner goes away while running the app", async () => {
     const runtime = runtime_dir();
-    await fake_host(runtime, (_, socket) => {
+    await fake_runner(runtime, (_, socket) => {
       socket.write('{"started":"app"}\n');
       setTimeout(() => socket.destroy(), 20);
     });
-    expect(await hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).toBe(1);
+    expect(await hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).toBe(1);
   });
 
-  it("reports the host refusing the app", async () => {
+  it("reports the runner refusing the app", async () => {
     const runtime = runtime_dir();
-    await fake_host(runtime, (_, socket) => socket.end('{"error":"no package.json"}\n'));
-    await expect(hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).rejects.toThrow(
-      "The WPE-Node host did not run the app: no package.json",
+    await fake_runner(runtime, (_, socket) => socket.end('{"error":"no package.json"}\n'));
+    await expect(hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).rejects.toThrow(
+      "The app runner did not run the app: no package.json",
     );
   });
 
   it("reports a reply that is not JSON", async () => {
     const runtime = runtime_dir();
-    await fake_host(runtime, (_, socket) => socket.end("hello\n"));
-    await expect(hand_to_host(app_launch, { XDG_RUNTIME_DIR: runtime })).rejects.toThrow("not JSON");
+    await fake_runner(runtime, (_, socket) => socket.end("hello\n"));
+    await expect(hand_to_runner(app_launch, { XDG_RUNTIME_DIR: runtime })).rejects.toThrow("not JSON");
   });
 });

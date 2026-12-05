@@ -58,10 +58,10 @@ export async function run_app(arguments_given: string[]): Promise<void> {
   await import(pathToFileURL(entry.main).href);
 }
 
-// The command hands the app to a running WPE-Node host when there is one, and runs it on its own otherwise.
+// The command hands the app to a platform's app runner when one listens, and runs the app itself otherwise.
 async function launch_app(arguments_given: string[]): Promise<void> {
-  const { hand_to_host, launch_for } = await import("./handoff.ts");
-  const code = await hand_to_host(launch_for(arguments_given, process.env, process.cwd()), process.env);
+  const { hand_to_runner, launch_for } = await import("./handoff.ts");
+  const code = await hand_to_runner(launch_for(arguments_given, process.env, process.cwd()), process.env);
   if (code !== null) process.exit(code);
   await run_app(arguments_given);
 }
