@@ -96,17 +96,29 @@ The flake's `packages.default` is `wpe-node` with GJS, GTK 3, WebKitGTK and GStr
 `aarch64-linux`. `lib.<system>.wrap_app { name; app; share; environment; path; }` turns a built Electron app folder into a launcher that
 runs it on WPE-Node, with its preloads bundled at build time. `share` names a package whose desktop files and icons come
 along, `environment` sets variables for the app and `path` puts tools on its PATH.
+`packages.wpewebkit` is WPE WebKit 2.54 built lean for the coming host daemon (nixpkgs has no WPE WebKit): no GStreamer
+media, no legacy libwpe API, with the WPE Platform's Wayland, DRM and headless backends.
 Unless `SSL_CERT_DIR` is already set, the launcher sets it to `/etc/ssl/certs`, so Node trusts the system's certificate
 authorities, including those a NixOS configuration adds.
 
+## Handing an app to a running host
+
+When a WPE-Node host is running (a desktop that runs many apps, or the shared WPE host daemon once it exists), the
+`wpe-node` command hands the app to it over `$XDG_RUNTIME_DIR/wpe-node/host.sock` instead of starting a runtime of its
+own, and stays until the app ends, so a desktop file, autostart or terminal still sees the app run and exit. With no
+host listening, the app runs on its own as before. The request is one JSON line, `{ "v": 1, "target", "args", "cwd" }`;
+the host answers `{ "started": id }` then `{ "ended": code }`, or `{ "running": true }` when the app already runs there,
+or `{ "error": message }`.
+
 ## Settings
 
-| Variable             | Effect                                                      |
-| -------------------- | ----------------------------------------------------------- |
-| `WPE_NODE_RENDERING` | `hybrid`, `gpu` or `software`                               |
-| `WPE_NODE_TIMING`    | `1` logs each step of startup and the page's own load times |
-| `WPE_NODE_CONSOLE`   | `1` prints the page's console messages                      |
-| `WPE_NODE_GJS`       | The `gjs` to run the window host with                       |
+| Variable              | Effect                                                           |
+| --------------------- | ---------------------------------------------------------------- |
+| `WPE_NODE_RENDERING`  | `hybrid`, `gpu` or `software`                                    |
+| `WPE_NODE_TIMING`     | `1` logs each step of startup and the page's own load times      |
+| `WPE_NODE_CONSOLE`    | `1` prints the page's console messages                           |
+| `WPE_NODE_GJS`        | The `gjs` to run the window host with                            |
+| `WPE_NODE_STANDALONE` | `1` runs the app on its own even when a WPE-Node host is running |
 
 ## Development
 
