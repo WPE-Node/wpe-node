@@ -183,7 +183,9 @@ an armv7 build) carries WebKit's licenses and its source, as Linux distributions
 3. Build the WPE host daemon: a spike that shows a page headless and over Wayland, then port the GJS host's behaviour to
    it, speaking the existing protocol, and retire the GJS host. (Done.)
 4. Publish `wpe-node`.
-5. Later: armv7 builds for small devices; an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
+5. armv7l builds for small devices: cross-built in CI (`.github/workflows/cross.yml`), in stages whose jobs run side by
+   side and publish as they go, since a cold build outlasts one hosted job. (Started.)
+6. Later: an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
    File System Access, Web Bluetooth) for the apps that need them.
 
 ## History

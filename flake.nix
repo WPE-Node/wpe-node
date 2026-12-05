@@ -8,7 +8,11 @@
 
   # WPE WebKit is in no public cache, so its builds are published as signed release assets (scripts/publish_nix_cache.sh).
   nixConfig = {
-    extra-substituters = [ "https://github.com/WPE-Node/wpe-node/releases/download/nix-cache" ];
+    extra-substituters = [
+      "https://github.com/WPE-Node/wpe-node/releases/download/nix-cache"
+      # The armv7l cross builds and their dependency tree (.github/workflows/cross.yml).
+      "https://github.com/WPE-Node/wpe-node/releases/download/nix-cache-armv7l"
+    ];
     extra-trusted-public-keys = [ "wpe-node-1:pF0NnI4/p/bLlYNRqxS3brafH5XasCEh8PA/WUTjO7c=" ];
   };
 
@@ -16,51 +20,73 @@
     flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" ] (system:
       let
         pkgs = import nixpkgs { inherit system; };
-        nodejs = pkgs.nodejs_24;
 
-        wpe_node = pkgs.buildNpmPackage {
-          pname = "wpe-node";
-          version = (builtins.fromJSON (builtins.readFile ./packages/core/package.json)).version;
-          src = self;
+        # WPE-Node's packages for one platform: `pkgs` is either this system's own set or a cross set, whose build tools
+        # run here (buildPackages) and whose results run on the other platform.
+        packages_for = pkgs:
+          let
+            nodejs = pkgs.nodejs_24;
+            build_nodejs = pkgs.buildPackages.nodejs_24;
 
-          # Read from package-lock.json, so there is no deps hash to keep in step with it.
-          npmDeps = pkgs.importNpmLock { npmRoot = ./.; };
-          npmConfigHook = pkgs.importNpmLock.npmConfigHook;
-          inherit nodejs;
+            wpe_node = pkgs.buildNpmPackage {
+              pname = "wpe-node";
+              version = (builtins.fromJSON (builtins.readFile ./packages/core/package.json)).version;
+              src = self;
 
-          nativeBuildInputs = [ pkgs.makeWrapper ];
+              # Read from package-lock.json, so there is no deps hash to keep in step with it.
+              npmDeps = pkgs.buildPackages.importNpmLock { npmRoot = ./.; };
+              npmConfigHook = pkgs.buildPackages.importNpmLock.npmConfigHook;
+              # The build runs here; the wrapper starts the platform's own Node.
+              nodejs = build_nodejs;
 
-          buildPhase = ''
-            runHook preBuild
-            npm run build --workspace packages/core
-            runHook postBuild
-          '';
+              nativeBuildInputs = [ pkgs.buildPackages.makeWrapper ];
 
-          # The wrapper stands where the electron binary would, so the app's daemon and relaunches run through it too.
-          # Node's OpenSSL looks for the system's certificates in its own store path, which holds none, so it is sent to
-          # the system's folder, where NixOS also keeps the authorities its configuration adds.
-          installPhase = ''
-            runHook preInstall
-            rm -rf node_modules
-            npm ci --omit=dev --ignore-scripts --workspace packages/core
-            rm -rf node_modules/wpe-node node_modules/@wpe-node node_modules/.bin
-            mkdir -p $out/lib/wpe-node
-            cp -r packages/core/dist packages/core/package.json node_modules $out/lib/wpe-node/
-            makeWrapper ${nodejs}/bin/node $out/bin/wpe-node \
-              --add-flags $out/lib/wpe-node/dist/node/cli.js \
-              --set-default WPE_NODE_HOST ${host}/bin/wpe-node-host \
-              --set WPE_NODE_LAUNCHER $out/bin/wpe-node \
-              --set-default SSL_CERT_DIR /etc/ssl/certs
-            runHook postInstall
-          '';
+              buildPhase = ''
+                runHook preBuild
+                npm run build --workspace packages/core
+                runHook postBuild
+              '';
 
-          meta = {
-            description = "A lightweight drop-in replacement for Electron on Linux";
-            license = pkgs.lib.licenses.mit;
-            mainProgram = "wpe-node";
-            platforms = [ "x86_64-linux" "aarch64-linux" ];
-          };
-        };
+              # The wrapper stands where the electron binary would, so the app's daemon and relaunches run through it too.
+              # Node's OpenSSL looks for the system's certificates in its own store path, which holds none, so it is sent to
+              # the system's folder, where NixOS also keeps the authorities its configuration adds.
+              installPhase = ''
+                runHook preInstall
+                rm -rf node_modules
+                npm ci --omit=dev --ignore-scripts --workspace packages/core
+                rm -rf node_modules/wpe-node node_modules/@wpe-node node_modules/.bin
+                mkdir -p $out/lib/wpe-node
+                cp -r packages/core/dist packages/core/package.json node_modules $out/lib/wpe-node/
+                makeWrapper ${nodejs}/bin/node $out/bin/wpe-node \
+                  --add-flags $out/lib/wpe-node/dist/node/cli.js \
+                  --set-default WPE_NODE_HOST ${host}/bin/wpe-node-host \
+                  --set WPE_NODE_LAUNCHER $out/bin/wpe-node \
+                  --set-default SSL_CERT_DIR /etc/ssl/certs
+                runHook postInstall
+              '';
+
+              meta = {
+                description = "A lightweight drop-in replacement for Electron on Linux";
+                license = pkgs.lib.licenses.mit;
+                mainProgram = "wpe-node";
+                platforms = [ "x86_64-linux" "aarch64-linux" "armv7l-linux" ];
+              };
+            };
+
+            # WPE WebKit for the host daemon; nixpkgs has none.
+            wpewebkit = pkgs.callPackage ./nix/wpewebkit.nix { };
+            host = pkgs.callPackage ./nix/host.nix { inherit wpewebkit; };
+          in
+          { inherit nodejs wpe_node wpewebkit host; };
+
+        native = packages_for pkgs;
+        inherit (native) nodejs wpe_node wpewebkit host;
+        host_sanitized = host.override { sanitize = true; };
+
+        # 32-bit Arm boards and older devices (such as Google Glass): cross-built, since no public cache has armv7l
+        # packages and GitHub has no 32-bit Arm runners. CI builds them on aarch64 and publishes the results.
+        armv7l_pkgs = import nixpkgs { localSystem = system; crossSystem = nixpkgs.lib.systems.examples.armv7l-hf-multiplatform; };
+        armv7l = packages_for armv7l_pkgs;
 
         # An Electron app packaged to run on WPE-Node: `app` is a folder holding the built app, such as an app package's lib/<name>.
         # The folder is copied rather than referenced, so the app package's own Electron is not carried along. `share` is a
@@ -89,16 +115,16 @@
               done
             ''}
           '';
-
-        # WPE WebKit for the host daemon; nixpkgs has none.
-        wpewebkit = pkgs.callPackage ./nix/wpewebkit.nix { };
-        host = pkgs.callPackage ./nix/host.nix { inherit wpewebkit; };
-        host_sanitized = host.override { sanitize = true; };
       in
       {
         packages.default = wpe_node;
         packages.wpewebkit = wpewebkit;
         packages.host = host;
+        packages.wpe-node-armv7l = armv7l.wpe_node;
+        packages.wpewebkit-armv7l = armv7l.wpewebkit;
+        packages.host-armv7l = armv7l.host;
+        # The whole armv7l package set, so CI can build WebKit's dependencies in parallel jobs before WebKit itself.
+        legacyPackages.armv7l = armv7l_pkgs;
         checks.host_sanitized = host_sanitized;
 
         lib = { inherit wrap_app; };
