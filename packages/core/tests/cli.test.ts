@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 
 import { find_app } from "../src/node/cli.ts";
@@ -72,5 +73,30 @@ describe("wpe-node --bundle-into", () => {
     const { stdout } = await run(process.execPath, [cli, "--open"], { env: { ...process.env, WPE_NODE_PACKAGED_APP: folder } });
 
     expect(JSON.parse(stdout)).toEqual([true, ["--open"]]);
+  });
+});
+
+describe("an app's working directory", () => {
+  it("is the folder it was launched from, in a worker too, where only process.cwd() can follow it", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-cwd-"));
+    await writeFile(join(folder, "marker"), "");
+    const worker = new Worker(new URL("./fixtures/worker/cwd_thread.ts", import.meta.url), { workerData: { cwd: folder } });
+    const seen = await new Promise<{ cwd: string; resolved: string; marker_found: boolean }>((done, fail) => {
+      worker.once("message", done);
+      worker.once("error", fail);
+    });
+    await worker.terminate();
+
+    expect(seen.cwd).toBe(folder);
+    expect(seen.resolved).toBe(join(folder, "notes.txt"));
+    // A relative path given to fs straight still reaches the process's own folder.
+    expect(seen.marker_found).toBe(false);
+  });
+
+  it("is changed for the whole process in the main thread", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-cwd-"));
+    const script = `import { use_working_directory } from ${JSON.stringify(cli)}; use_working_directory(${JSON.stringify(folder)}); console.log(process.cwd());`;
+    const { stdout } = await run(process.execPath, ["--input-type=module", "-e", script]);
+    expect(stdout.trim()).toBe(folder);
   });
 });
