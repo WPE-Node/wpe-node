@@ -19,6 +19,18 @@ export interface DisplayInfo {
   is_primary: boolean;
 }
 
+// A window that is part of a desktop shell rather than an app window: a wlr-layer-shell surface on a layer of the
+// screen, anchored to its edges. Compositors without wlr-layer-shell show it as an ordinary window.
+export interface LayerSettings {
+  layer: "background" | "bottom" | "top" | "overlay";
+  anchor?: ("top" | "bottom" | "left" | "right")[];
+  // Space kept clear of other windows along the anchored edge; -1 ignores other surfaces' zones.
+  exclusive_zone?: number;
+  keyboard?: "none" | "exclusive" | "on_demand";
+  // Distance from the top, right, bottom and left edges.
+  margin?: [number, number, number, number];
+}
+
 export interface WindowSettings {
   title: string;
   width: number;
@@ -32,6 +44,7 @@ export interface WindowSettings {
   // The bundled preload, run in the page before any of its own scripts.
   preload_source?: string;
   developer_tools?: boolean;
+  layer?: LayerSettings;
 }
 
 export interface FileFilter {

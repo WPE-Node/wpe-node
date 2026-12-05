@@ -92,6 +92,17 @@ describe("BrowserWindow", () => {
     window.destroy();
   });
 
+  it("passes a shell window's layer to the host", async () => {
+    const layer = { layer: "top" as const, anchor: ["top" as const, "left" as const, "right" as const], exclusive_zone: 32, keyboard: "none" as const };
+    const window = new BrowserWindow({ width: 800, height: 32, show: false, wpeNode: { layer } });
+    await window.loadURL("about:blank");
+    const messages = await host_messages();
+    const created = messages.find((message) => message.type === "create_window" && message.window_id === window.id) as unknown as { settings: { layer: unknown } };
+
+    expect(created.settings.layer).toEqual(layer);
+    window.destroy();
+  });
+
   it("rejects a load that fails", async () => {
     const window = new BrowserWindow({ show: false });
 

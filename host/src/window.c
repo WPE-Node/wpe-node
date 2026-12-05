@@ -8,6 +8,10 @@
 
 #include <string.h>
 
+#ifdef HAVE_WPE_TOPLEVEL_ROLES
+#include <wpe/wayland/wpe-wayland.h>
+#endif
+
 #define WINDOW_KEY "wpe-node-window"
 
 static void window_clear(Window *window) {
@@ -150,12 +154,36 @@ static void on_focus(WPEView *view, GParamSpec *spec, Window *window) {
 // Toplevels
 // ============================================================================
 
+WPEToplevel *new_toplevel(WPEDisplay *display, Session *session, Window *window) {
+#ifdef HAVE_WPE_TOPLEVEL_ROLES
+    if (WPE_IS_DISPLAY_WAYLAND(display)) {
+        // An app run on its own is the program the host is named after; an app in the daemon has its id.
+        const char *app_id = session && session->app ? session->app : g_get_prgname();
+        int layer = window ? window->layer : -1;
+        WPEToplevel *toplevel = WPE_TOPLEVEL(g_object_new(WPE_TYPE_TOPLEVEL_WAYLAND, "display", display, "max-views", 1, "app-id", app_id, "layer", layer, NULL));
+        if (layer >= 0) {
+            WPEToplevelWayland *shell = WPE_TOPLEVEL_WAYLAND(toplevel);
+            wpe_toplevel_wayland_set_layer_anchor(shell, window->layer_anchor);
+            wpe_toplevel_wayland_set_layer_exclusive_zone(shell, window->layer_exclusive_zone);
+            wpe_toplevel_wayland_set_layer_keyboard_interactivity(shell, window->layer_keyboard);
+            wpe_toplevel_wayland_set_layer_margin(shell, window->layer_margin[0], window->layer_margin[1], window->layer_margin[2], window->layer_margin[3]);
+        }
+        return toplevel;
+    }
+#else
+    (void)session;
+    if (window && window->layer >= 0)
+        g_warning("This WPE has no layer surfaces; the shell window is an ordinary window");
+#endif
+    return wpe_display_create_toplevel(display, 1);
+}
+
 // Gives a hidden window a fresh toplevel with its title, size and state.
 static void attach_toplevel(Window *window) {
     WPEView *view = wpe_view_of(window);
     if (!view)
         return;
-    g_autoptr(WPEToplevel) toplevel = wpe_display_create_toplevel(wpe_view_get_display(view), 1);
+    g_autoptr(WPEToplevel) toplevel = new_toplevel(wpe_view_get_display(view), window->session, window);
     if (!toplevel)
         return;
     window->toplevel_closed = FALSE;
@@ -205,6 +233,38 @@ static void hide_window(Window *window) {
 // ============================================================================
 
 static gboolean on_page_message(WebKitUserContentManager *manager, JSCValue *value, WebKitScriptMessageReply *reply, Window *window);
+
+// `{ layer, anchor: [edges], exclusive_zone, keyboard, margin: [top, right, bottom, left] }`, or none.
+static void read_layer(Window *window, JsonObject *settings) {
+    window->layer = -1;
+    const char *layer = string_member(settings, "layer");
+    static const char *const layers[] = {"background", "bottom", "top", "overlay"};
+    for (int index = 0; layer && index < 4; index++)
+        if (g_str_equal(layer, layers[index]))
+            window->layer = index;
+    if (window->layer < 0)
+        return;
+
+    JsonArray *anchor = array_member(settings, "anchor");
+    static const char *const edges[] = {"top", "bottom", "left", "right"};
+    for (guint index = 0; anchor && index < json_array_get_length(anchor); index++) {
+        JsonNode *edge = json_array_get_element(anchor, index);
+        if (!JSON_NODE_HOLDS_VALUE(edge) || json_node_get_value_type(edge) != G_TYPE_STRING)
+            continue;
+        for (int bit = 0; bit < 4; bit++)
+            if (g_str_equal(json_node_get_string(edge), edges[bit]))
+                window->layer_anchor |= 1u << bit;
+    }
+    window->layer_exclusive_zone = (int)CLAMP(int_member(settings, "exclusive_zone", 0), -1, 16384);
+    const char *keyboard = string_member(settings, "keyboard");
+    window->layer_keyboard = g_strcmp0(keyboard, "exclusive") == 0 ? 1 : g_strcmp0(keyboard, "on_demand") == 0 ? 2 : 0;
+    JsonArray *margin = array_member(settings, "margin");
+    for (guint index = 0; margin && index < 4 && index < json_array_get_length(margin); index++) {
+        JsonNode *value = json_array_get_element(margin, index);
+        if (JSON_NODE_HOLDS_VALUE(value) && json_node_get_value_type(value) != G_TYPE_STRING)
+            window->layer_margin[index] = (int)CLAMP(json_node_get_int(value), -16384, 16384);
+    }
+}
 static gboolean on_decide_policy(WebKitWebView *view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, Window *window);
 static WebKitWebView *on_create(WebKitWebView *view, WebKitNavigationAction *action, Window *window);
 
@@ -223,6 +283,7 @@ void create_window(Session *session, JsonObject *message) {
     window->width = (int)CLAMP(int_member(settings, "width", 800), 1, 16384);
     window->height = (int)CLAMP(int_member(settings, "height", 600), 1, 16384);
     window->fullscreen = bool_member(settings, "fullscreen", FALSE);
+    read_layer(window, object_member(settings, "layer"));
 
     // The page's way to the app: window.webkit.messageHandlers.wpe_node, with a reply for ipcRenderer.invoke.
     window->content = webkit_user_content_manager_new();

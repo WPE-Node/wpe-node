@@ -406,7 +406,7 @@ static void message_box(Pending *pending, JsonObject *request) {
     WPEView *view = webkit_web_view_get_wpe_view(box->view);
     if (view) {
         g_signal_connect(view, "closed", G_CALLBACK(on_box_closed), box);
-        g_autoptr(WPEToplevel) toplevel = wpe_display_create_toplevel(wpe_view_get_display(view), 1);
+        g_autoptr(WPEToplevel) toplevel = new_toplevel(wpe_view_get_display(view), pending->session, NULL);
         if (toplevel) {
             wpe_toplevel_resize(toplevel, 440, 200);
             wpe_toplevel_set_title(toplevel, title && *title ? title : pending->session->name);
