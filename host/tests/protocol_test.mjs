@@ -376,13 +376,15 @@ await check("a host started for one app speaks the plain protocol over its stand
   }
 });
 
-// A tray item on a private session bus, read back and clicked the way a panel does, with gdbus.
+// The desktop's services on a private session bus: a tray item read back and clicked the way a panel does, with gdbus, and
+// notifications through a fake notification service (tests/fake_notifications.c).
 const has_tool = (name) => spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
-if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a StatusNotifierItem with a dbusmenu menu, whose clicks reach the app", async () => {
+if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a StatusNotifierItem with a dbusmenu menu, and notifications carry buttons; their clicks reach the app", async () => {
   const bus_socket = join(root, "bus");
   // dbus's own session configuration, since a build sandbox has no /etc/dbus-1.
   const dbus_daemon = realpathSync(spawnSync("sh", ["-c", "command -v dbus-daemon"], { encoding: "utf8" }).stdout.trim());
   const config = join(dirname(dirname(dbus_daemon)), "share", "dbus-1", "session.conf");
+  let notifications = null;
   const bus = spawn("dbus-daemon", [`--config-file=${config}`, "--nofork", "--nopidfile", `--address=unix:path=${bus_socket}`], { stdio: ["ignore", "ignore", "inherit"] });
   const own = spawn(host_binary, ["--stdio"], {
     env: { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus_socket}`, WPE_NODE_APP_ID: "tray", WPE_NODE_APP_NAME: "Tray" },
@@ -447,7 +449,34 @@ if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a 
     const owner = spawnSync("gdbus", ["call", "--address", `unix:path=${bus_socket}`, "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
       "--method", "org.freedesktop.DBus.NameHasOwner", service], { encoding: "utf8" }).stdout.trim();
     assert.equal(owner, "(false,)");
+
+    const fake = process.env.WPE_NODE_FAKE_NOTIFICATIONS;
+    if (!fake) return;
+    notifications = spawn(fake, [], { env: { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus_socket}` }, stdio: ["ignore", "pipe", "inherit"] });
+    await new Promise((resolve, reject) => {
+      createInterface({ input: notifications.stdout }).once("line", resolve);
+      notifications.once("error", reject);
+      setTimeout(() => reject(new Error("the fake notification service did not start")), 10000);
+    });
+    const fake_call = (method, ...args) =>
+      gdbus("--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", `org.wpe_node.FakeNotifications.${method}`, "--", ...args);
+    send({ type: "request", request_id: 3, request: { kind: "notify", id: 5, title: "Due", body: "Pay rent", urgency: "critical", silent: true, actions: ["Open", "Snooze"] } });
+    const shown = await expect((message) => message.type === "response" && message.request_id === 3, "notify");
+    assert.equal(shown.ok, true, shown.error);
+    const last = fake_call("Last");
+    assert.match(last, /'Due', 'Pay rent', \['default', '', '0', 'Open', '1', 'Snooze'\]/);
+    assert.match(last, /'urgency': <byte 0x02>/);
+    assert.match(last, /'suppress-sound': <true>/);
+    assert.match(last, /'desktop-entry': <'tray'>/);
+
+    fake_call("Invoke", String(shown.result), "default");
+    await expect((message) => message.type === "notification_event" && message.id === 5 && message.kind === "clicked", "clicked");
+    fake_call("Invoke", String(shown.result), "1");
+    assert.equal((await expect((message) => message.type === "notification_event" && message.kind === "action", "action")).index, 1);
+    send({ type: "request", request_id: 4, request: { kind: "close_notification", id: 5 } });
+    await expect((message) => message.type === "notification_event" && message.id === 5 && message.kind === "closed", "closed");
   } finally {
+    notifications?.kill("SIGKILL");
     own.kill("SIGKILL");
     bus.kill("SIGKILL");
   }

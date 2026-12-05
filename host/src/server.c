@@ -92,6 +92,7 @@ static void session_end(Session *session) {
     session_drop_scheme_requests(session);
     forget_session_theme(session);
     trays_session_ended(session);
+    notifications_session_ended(session);
     session->connection = NULL;
 }
 

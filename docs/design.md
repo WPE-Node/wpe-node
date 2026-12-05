@@ -75,7 +75,8 @@ out, so an Electron app on an ordinary Linux desktop needs nothing more. What ne
 the host daemon, which already speaks D-Bus with GIO, so Node needs no D-Bus library:
 
 - dialogs, opening files and links, and the trash through the XDG desktop portal and GIO;
-- notifications through the desktop's notification service;
+- notifications through the desktop's notification service (`org.freedesktop.Notifications`), with buttons, urgency and
+  the silent hint; its clicks, buttons and closing come back as `notification_event`s;
 - tray items as StatusNotifierItems with a `com.canonical.dbusmenu` menu, each on a bus connection of its own so a
   panel drops it as soon as it goes (`host/src/tray.c`); the icon is passed as a folder and name, so nothing decodes it;
 - power and idle from logind (sleep, shutdown, the session's lock and idle hints) and UPower (battery), sent to every

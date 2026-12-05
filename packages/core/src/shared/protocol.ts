@@ -116,7 +116,9 @@ export type HostRequest =
   | { kind: "open_path"; path: string }
   | { kind: "show_item_in_folder"; path: string }
   | { kind: "trash_item"; path: string }
-  | { kind: "notify"; title: string; body: string; icon?: string }
+  // id: the app's own for it, which its notification_events carry.
+  | { kind: "notify"; id?: number; title: string; body: string; icon?: string; urgency?: "low" | "normal" | "critical"; silent?: boolean; actions?: string[] }
+  | { kind: "close_notification"; id: number }
   | { kind: "read_clipboard" }
   | { kind: "write_clipboard"; text: string }
   // Shows or changes a tray item; answers where it is on the session bus, { service, path }.
@@ -171,7 +173,9 @@ export type HostMessage =
   | { type: "system_theme"; system_dark: boolean }
   | ({ type: "power_state" } & PowerState)
   | { type: "power_event"; event: "suspend" | "resume" | "lock-screen" | "unlock-screen" | "on-ac" | "on-battery" | "shutdown" }
-  | { type: "tray_event"; tray_id: number; kind: "click" | "right_click" | "menu_click"; item_id?: number };
+  | { type: "tray_event"; tray_id: number; kind: "click" | "right_click" | "menu_click"; item_id?: number }
+  // The desktop's word of a notification: clicked, a button (by index) chosen, or closed.
+  | { type: "notification_event"; id: number; kind: "clicked" | "action" | "closed"; index?: number };
 
 // The reply to an ipc_invoke, as the page reads it.
 export type IpcReply = { ok: true; payload: string } | { ok: false; error: string };

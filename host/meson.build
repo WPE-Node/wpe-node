@@ -40,5 +40,8 @@ host = executable('wpe-node-host',
 
 node = find_program('node', required: false)
 if node.found()
-  test('protocol', node, args: [files('tests/protocol_test.mjs'), host], timeout: 120, is_parallel: false)
+  # A desktop notification service for the test to talk to on its private session bus.
+  fake_notifications = executable('fake-notifications', 'tests/fake_notifications.c', dependencies: [dependency('gio-2.0')])
+  test('protocol', node, args: [files('tests/protocol_test.mjs'), host], timeout: 120, is_parallel: false,
+    env: {'WPE_NODE_FAKE_NOTIFICATIONS': fake_notifications.full_path()}, depends: [fake_notifications])
 endif

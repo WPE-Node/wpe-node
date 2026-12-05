@@ -60,6 +60,19 @@ function answer(message, send, is_attached) {
       }
       return;
     }
+    // A notification titled "click me" is clicked there, then its second button chosen; closing one says so.
+    if (kind === "notify") {
+      send({ type: "response", request_id: message.request_id, ok: true, result: 7 });
+      if (message.request.title === "click me") {
+        send({ type: "notification_event", id: message.request.id, kind: "clicked" });
+        send({ type: "notification_event", id: message.request.id, kind: "action", index: 1 });
+      }
+      return;
+    }
+    if (kind === "close_notification") {
+      send({ type: "response", request_id: message.request_id, ok: true, result: null });
+      return send({ type: "notification_event", id: message.request.id, kind: "closed" });
+    }
     // The desktop going to sleep, on battery and idle since a moment ago.
     if (kind === "fake_power") {
       send({ type: "power_event", event: "suspend" });
