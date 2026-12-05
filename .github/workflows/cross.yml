@@ -2,7 +2,7 @@
 # runners, which cannot run 32-bit Arm code, and publishes the results to the nix-cache-armv7l release. No public cache
 # has armv7l packages, so the whole dependency tree is built here, split into stages whose jobs run side by side:
 #
-#   toolchain -> network, text, graphics (WebKit's libraries) -> wpewebkit -> apps (host daemon, wpe-node)
+#   toolchain -> network, text, graphics (WebKit's libraries) -> wpewebkit -> apps (host daemon, wpe-node) -> prune
 #             -> node (Node.js for armv7l) ---------------------------------->
 #
 # Every job publishes what it built even when it fails or runs out of time, so a stage never starts over: a run
@@ -103,6 +103,19 @@ jobs:
     with:
       name: apps
       targets: packages.aarch64-linux.host-armv7l packages.aarch64-linux.wpe-node-armv7l
+
+  # Old builds' files are deleted once this one is published, keeping the release under GitHub's 1000 files.
+  prune:
+    needs: apps
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+      - name: Delete files no current build uses
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/prune_nix_cache.sh nix-cache-armv7l .#packages.aarch64-linux.host-armv7l .#packages.aarch64-linux.wpe-node-armv7l
 
   # A stage that ran out of time leaves a timed-out-<stage> artifact; this starts the next run on the same branch,
   # which substitutes everything published so far.
