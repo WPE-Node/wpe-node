@@ -79,22 +79,28 @@ process once, so there they all carry `wpe-node`.
 
 ## Shell windows
 
-A desktop shell written as a WPE-Node app can make its panels, docks and backgrounds wlr-layer-shell surfaces with a
-WPE-Node option that Electron ignores (needs the flake's WPE package and a compositor with wlr-layer-shell, such as
-river, sway, labwc or phoc; elsewhere it is an ordinary window):
+A desktop shell written as WPE-Node apps needs windows ordinary apps never ask for: panels, docks and backgrounds
+(wlr-layer-shell surfaces), lock screens (ext-session-lock) and the like. WPE-Node leaves these to the desktop: it loads
+a **host module** into the daemon (`wpe-node-host --module <path>`, or `module` in `SharedHost`'s options), which gives
+such windows their roles. WPE-Node passes the module's settings, requests and events on without reading them:
 
 ```ts
-new BrowserWindow({
-  height: 32,
-  wpeNode: { layer: { layer: "top", anchor: ["top", "left", "right"], exclusive_zone: 32, keyboard: "none" } },
-});
+import { BrowserWindow, wpeNode } from "electron";
+
+const bar = new BrowserWindow({ height: 32, wpeNode: { shell: { role: "layer", layer: "top", anchor: ["top", "left", "right"] } } });
+bar.setWpeNodeShell({ role: "layer", layer: "top", anchor: ["top", "left", "right"], exclusive_zone: 32 });
+
+wpeNode.on("shell-event", (event) => console.log(event));
+await wpeNode.shellRequest({ lock: true });
 ```
 
-`layer` is `background`, `bottom`, `top` or `overlay`; `anchor` lists the edges it holds to, and a pair of opposite
-edges stretches it between them; `exclusive_zone` keeps that much of the screen clear of other windows; `keyboard` is
-`none`, `exclusive` or `on_demand`; `margin` is `[top, right, bottom, left]`.
-`win.setWpeNodeLayer(settings)` changes them in place, keeping the page; `null` makes it an ordinary window again.
-Electron's `transparent: true` (or a `backgroundColor` with alpha), `setShape` and `setIgnoreMouseEvents` give a shell
+Without a module that takes them, shell windows are ordinary windows and shell requests are refused. A module is a
+shared library built against the host's module SDK, `host/include/wpe-node-host/module.h` and the
+`wpe-node-host-module` pkg-config file (the flake's `.#host.dev`); the daemon refuses one built for another version of
+the module API. A module usually makes a WPE toplevel with `external-role`, whose Wayland surface it gives a role of its
+own, which the flake's WPE package allows.
+
+Electron's `transparent: true` (or a `backgroundColor` with alpha), `setShape` and `setIgnoreMouseEvents` give any
 window a see-through background and limit which part of it takes the pointer, for floating docks, popups and overlays.
 
 A desktop that runs many apps in one process can also start a `SharedHost` of its own and attach every app to it:
