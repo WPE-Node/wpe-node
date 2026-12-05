@@ -1,0 +1,104 @@
+// wpe-node-host: one WPE WebKit UI process for every running app.
+//
+// Apps' main processes connect over a Unix socket and speak the shared-host protocol of packages/core
+// (src/shared/protocol.ts): one JSON object per line, `{ "attach": { "app", "name" } }` to start an app's session,
+// `{ "app", "message" }` for that app's messages, `{ "detach": app }` to end it. Each app gets its own WebKit network
+// session, so its cookies and storage stay its own. The daemon answers with `{ "app", "message" }` lines.
+//
+// This is the step 5 spike: sessions, windows, loading, titles and executeJavaScript. Preloads, IPC, URL schemes and
+// dialogs arrive with the port of the GJS host.
+
+#include "host.h"
+
+#include <errno.h>
+#include <signal.h>
+#include <glib/gstdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static char *socket_option = NULL;
+static gboolean version_option = FALSE;
+
+static GOptionEntry option_entries[] = {
+    {"socket", 's', 0, G_OPTION_ARG_FILENAME, &socket_option, "Listen on PATH instead of $XDG_RUNTIME_DIR/wpe-node/wpe.sock", "PATH"},
+    {"version", 0, 0, G_OPTION_ARG_NONE, &version_option, "Print the version and exit", NULL},
+    G_OPTION_ENTRY_NULL,
+};
+
+// The folder holding the socket is created by the daemon itself with mode 0700, and must belong to this user: a
+// connection can open windows and run JavaScript, so nobody else may reach it.
+static gboolean prepare_socket_folder(const char *folder, GError **error) {
+    if (g_mkdir_with_parents(folder, 0700) != 0) {
+        g_set_error(error, G_IO_ERROR, g_io_error_from_errno(errno), "Could not create %s: %s", folder, g_strerror(errno));
+        return FALSE;
+    }
+    struct stat info;
+    if (g_lstat(folder, &info) != 0 || !S_ISDIR(info.st_mode) || info.st_uid != getuid()) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED, "%s is not a folder of this user", folder);
+        return FALSE;
+    }
+    if ((info.st_mode & 0777) != 0700 && g_chmod(folder, 0700) != 0) {
+        g_set_error(error, G_IO_ERROR, g_io_error_from_errno(errno), "Could not make %s private: %s", folder, g_strerror(errno));
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static char *default_socket_path(GError **error) {
+    const char *runtime = g_getenv("XDG_RUNTIME_DIR");
+    if (!runtime || !*runtime) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "XDG_RUNTIME_DIR is not set; pass --socket");
+        return NULL;
+    }
+    return g_build_filename(runtime, "wpe-node", "wpe.sock", NULL);
+}
+
+static gboolean on_signal(gpointer loop) {
+    g_main_loop_quit(loop);
+    return G_SOURCE_REMOVE;
+}
+
+int main(int argc, char **argv) {
+    g_autoptr(GError) error = NULL;
+    g_autoptr(GOptionContext) context = g_option_context_new("- one WPE WebKit UI process for every WPE-Node app");
+    g_option_context_add_main_entries(context, option_entries, NULL);
+    if (!g_option_context_parse(context, &argc, &argv, &error)) {
+        g_printerr("%s\n", error->message);
+        return 2;
+    }
+    if (version_option) {
+        g_print("wpe-node-host %s (WPE WebKit %u.%u.%u)\n", WPE_NODE_HOST_VERSION, webkit_get_major_version(),
+                webkit_get_minor_version(), webkit_get_micro_version());
+        return 0;
+    }
+
+    g_autofree char *path = socket_option ? g_strdup(socket_option) : default_socket_path(&error);
+    if (!path) {
+        g_printerr("%s\n", error->message);
+        return 2;
+    }
+    g_autofree char *folder = g_path_get_dirname(path);
+    if (!prepare_socket_folder(folder, &error)) {
+        g_printerr("%s\n", error->message);
+        return 1;
+    }
+
+    g_autoptr(GMainLoop) loop = g_main_loop_new(NULL, FALSE);
+    g_autoptr(HostServer) server = host_server_new(path, &error);
+    if (!server) {
+        g_printerr("Could not listen on %s: %s\n", path, error->message);
+        return 1;
+    }
+    g_unix_signal_add(SIGINT, on_signal, loop);
+    g_unix_signal_add(SIGTERM, on_signal, loop);
+
+    // The line the parent waits for before connecting.
+    g_print("listening %s\n", path);
+    fflush(stdout);
+    g_main_loop_run(loop);
+
+    host_server_stop(server);
+    g_free(socket_option);
+    return 0;
+}

@@ -105,10 +105,14 @@
 
         # WPE WebKit for the host daemon; nixpkgs has none.
         wpewebkit = pkgs.callPackage ./nix/wpewebkit.nix { };
+        host = pkgs.callPackage ./nix/host.nix { inherit wpewebkit; };
+        host_sanitized = host.override { sanitize = true; };
       in
       {
         packages.default = wpe_node;
         packages.wpewebkit = wpewebkit;
+        packages.host = host;
+        checks.host_sanitized = host_sanitized;
 
         lib = { inherit wrap_app; };
 
