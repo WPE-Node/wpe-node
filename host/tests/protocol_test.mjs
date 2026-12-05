@@ -360,7 +360,8 @@ await check("a host started for one app speaks the plain protocol over its stand
   }
 });
 
-rmSync(root, { recursive: true, force: true });
+// WebKit's own processes may still be writing their last files as they end.
+rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

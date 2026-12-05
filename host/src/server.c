@@ -108,12 +108,13 @@ static void send_ready(Session *session) {
     send_to_app(session, finish_message(builder));
 }
 
-// An app id becomes a folder name, so it must be a plain name.
+// An app id becomes a folder name, so it must be one name: no slashes, no control characters, not . or ... Spaces are
+// fine, since an app's id is its product name, which names its folder when it runs on its own.
 static gboolean valid_app_id(const char *app) {
-    if (!app || !*app || strlen(app) > 200 || g_str_equal(app, ".") || g_str_equal(app, ".."))
+    if (!app || !*app || strlen(app) > 200 || g_str_equal(app, ".") || g_str_equal(app, "..") || !g_utf8_validate(app, -1, NULL))
         return FALSE;
     for (const char *c = app; *c; c++)
-        if (!g_ascii_isalnum(*c) && *c != '-' && *c != '_' && *c != '.')
+        if (*c == '/' || g_ascii_iscntrl(*c))
             return FALSE;
     return TRUE;
 }
