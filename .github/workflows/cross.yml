@@ -1,0 +1,124 @@
+# Cross-builds WPE-Node for armv7l (32-bit Arm boards and older devices such as Google Glass) on GitHub's aarch64
+# runners, which cannot run 32-bit Arm code, and publishes the results to the nix-cache-armv7l release. No public cache
+# has armv7l packages, so the whole dependency tree is built here, split into stages whose jobs run side by side:
+#
+#   toolchain -> network, text, graphics (WebKit's libraries) -> wpewebkit -> apps (host daemon, wpe-node)
+#             -> node (Node.js for armv7l) ---------------------------------->
+#
+# Every job publishes what it built even when it fails or runs out of time, so a stage never starts over: a run
+# whose stage ran out of time starts the next run itself, and a failed run picks up where it stopped once fixed.
+name: cross
+
+on:
+  workflow_dispatch:
+    inputs:
+      attempt:
+        description: How many runs in a row this is; runs continue on their own up to 6.
+        default: "1"
+  pull_request:
+    paths: [flake.nix, flake.lock, nix/**, scripts/publish_*.sh, .github/workflows/cross*.yml]
+  push:
+    branches: [main]
+    paths: [flake.nix, flake.lock, nix/**]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: cross-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  toolchain:
+    uses: ./.github/workflows/cross-stage.yml
+    secrets: inherit
+    with:
+      name: toolchain
+      targets: >-
+        legacyPackages.aarch64-linux.armv7l.stdenv.cc
+        legacyPackages.aarch64-linux.armv7l.clangStdenv.cc
+
+  libraries:
+    needs: toolchain
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: network
+            targets: >-
+              legacyPackages.aarch64-linux.armv7l.libsoup_3
+              legacyPackages.aarch64-linux.armv7l.glib-networking
+              legacyPackages.aarch64-linux.armv7l.json-glib
+              legacyPackages.aarch64-linux.armv7l.libgcrypt
+              legacyPackages.aarch64-linux.armv7l.libtasn1
+              legacyPackages.aarch64-linux.armv7l.sqlite
+          - name: text
+            targets: >-
+              legacyPackages.aarch64-linux.armv7l.icu
+              legacyPackages.aarch64-linux.armv7l.harfbuzzFull
+              legacyPackages.aarch64-linux.armv7l.fontconfig
+              legacyPackages.aarch64-linux.armv7l.woff2
+              legacyPackages.aarch64-linux.armv7l.hyphen
+              legacyPackages.aarch64-linux.armv7l.libxslt
+              legacyPackages.aarch64-linux.armv7l.lcms2
+          - name: graphics
+            targets: >-
+              legacyPackages.aarch64-linux.armv7l.libinput
+              legacyPackages.aarch64-linux.armv7l.systemdLibs
+              legacyPackages.aarch64-linux.armv7l.libxkbcommon
+              legacyPackages.aarch64-linux.armv7l.libgbm
+              legacyPackages.aarch64-linux.armv7l.libepoxy
+              legacyPackages.aarch64-linux.armv7l.libsysprof-capture
+              legacyPackages.aarch64-linux.armv7l.libjpeg
+              legacyPackages.aarch64-linux.armv7l.libwebp
+    uses: ./.github/workflows/cross-stage.yml
+    secrets: inherit
+    with:
+      name: ${{ matrix.name }}
+      targets: ${{ matrix.targets }}
+
+  node:
+    needs: toolchain
+    uses: ./.github/workflows/cross-stage.yml
+    secrets: inherit
+    with:
+      name: node
+      targets: legacyPackages.aarch64-linux.armv7l.nodejs_24
+      max_jobs: "1"
+
+  wpewebkit:
+    needs: libraries
+    uses: ./.github/workflows/cross-stage.yml
+    secrets: inherit
+    with:
+      name: wpewebkit
+      targets: packages.aarch64-linux.wpewebkit-armv7l
+      max_jobs: "1"
+
+  apps:
+    needs: [wpewebkit, node]
+    uses: ./.github/workflows/cross-stage.yml
+    secrets: inherit
+    with:
+      name: apps
+      targets: packages.aarch64-linux.host-armv7l packages.aarch64-linux.wpe-node-armv7l
+
+  # A stage that ran out of time leaves a timed-out-<stage> artifact; this starts the next run on the same branch,
+  # which substitutes everything published so far.
+  continue:
+    needs: [toolchain, libraries, node, wpewebkit, apps]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the next run if a stage ran out of time
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
+          REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          timed_out=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[].name | select(startswith("timed-out-"))] | join(" ")')
+          if [ -z "$timed_out" ]; then echo "No stage ran out of time."; exit 0; fi
+          echo "Ran out of time: $timed_out"
+          if [ "$ATTEMPT" -ge 6 ]; then echo "Run $ATTEMPT in a row; not starting another."; exit 1; fi
+          gh workflow run cross.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" -f attempt=$((ATTEMPT + 1))

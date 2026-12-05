@@ -23,6 +23,10 @@
   sanitize ? false,
 }:
 
+let
+  can_test = stdenv.buildPlatform.canExecute stdenv.hostPlatform;
+in
+
 stdenv.mkDerivation {
   pname = "wpe-node-host" + lib.optionalString sanitize "-sanitized";
   version = "0.1.0";
@@ -37,14 +41,15 @@ stdenv.mkDerivation {
   # The module header includes WPE Platform's and json-glib's, so a module build gets them with the SDK.
   propagatedBuildInputs = [ glib json-glib wpewebkit ];
   # dbus and gdbus: the protocol test serves a tray item on a private session bus and reads it back as a panel would.
-  nativeCheckInputs = [ nodejs dbus glib.bin ];
+  nativeCheckInputs = lib.optionals can_test [ nodejs dbus glib.bin ];
 
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];
 
-  # The protocol test runs the daemon with WPE's headless backend; WebKit's own processes need a writable home.
-  doCheck = true;
+  # The protocol test runs the daemon with WPE's headless backend; WebKit's own processes need a writable home. A cross
+  # build cannot run it, and leaves out what only the test reads (Mesa would bring LLVM for the other platform).
+  doCheck = can_test;
   mesonCheckFlags = [ "--verbose" ];
-  preCheck = ''
+  preCheck = lib.optionalString can_test ''
     export HOME=$TMPDIR
     # The build sandbox has no GPU and no /run/opengl-driver: WebKit draws with Skia on the CPU, and Mesa's software
     # EGL on its surfaceless platform stands in for the display.
@@ -53,7 +58,7 @@ stdenv.mkDerivation {
     export LIBGL_DRIVERS_PATH=${mesa}/lib/dri GBM_BACKENDS_PATH=${mesa}/lib/gbm
     # Nor a MIME database (file:// pages would load as plain text) or a font configuration.
     export XDG_DATA_DIRS=${shared-mime-info}/share FONTCONFIG_FILE=${makeFontsConf { fontDirectories = [ dejavu_fonts ]; }}
-  '' + lib.optionalString sanitize ''
+  '' + lib.optionalString (can_test && sanitize) ''
     export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
     export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
   '';

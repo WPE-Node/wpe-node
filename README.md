@@ -141,6 +141,12 @@ backends. The flake offers the project's signed binary cache for it, since it ta
 Unless `SSL_CERT_DIR` is already set, the launcher sets it to `/etc/ssl/certs`, so Node trusts the system's certificate
 authorities, including those a NixOS configuration adds.
 
+For 32-bit Arm (`armv7l`, such as older boards and Google Glass), `packages.<system>.wpe-node-armv7l`,
+`host-armv7l` and `wpewebkit-armv7l` are cross-built from `<system>`. CI builds the `aarch64-linux` ones and publishes
+them, with their whole dependency tree (no public cache has armv7l packages), to a second cache, also in the flake's
+settings. A machine of any system can use them by naming the `aarch64-linux` attributes: Nix substitutes them rather
+than building them there.
+
 ## Platform driver
 
 What an app asks of the desktop beyond its windows (dialogs, the shell, notifications, the tray, starting at login, idle
