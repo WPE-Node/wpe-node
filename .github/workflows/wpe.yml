@@ -59,7 +59,8 @@ jobs:
         with:
           name: wpewebkit-${{ matrix.system }}-log
           path: build.log
-      # The signing key reaches only a private temporary file, removed straight after.
+      # The signing key reaches only a private temporary file, removed straight after. Nix names one link per output
+      # (result, result-dev), so every result link is published.
       - name: Publish to the cache
         if: steps.cached.outputs.hit != 'true'
         env:
@@ -69,5 +70,5 @@ jobs:
           umask 077
           key_file="$RUNNER_TEMP/cache.key"
           printf '%s\n' "$SIGNING_KEY" > "$key_file"
-          NIX_CACHE_KEY_FILE="$key_file" scripts/publish_nix_cache.sh nix-cache result result-1
+          NIX_CACHE_KEY_FILE="$key_file" scripts/publish_nix_cache.sh nix-cache result*
           rm -f "$key_file"
