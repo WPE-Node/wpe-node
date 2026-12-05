@@ -2,7 +2,7 @@ project('wpe-node-host', 'c',
   version: '0.1.0',
   license: 'MIT',
   meson_version: '>= 1.3',
-  default_options: ['c_std=c17', 'warning_level=3', 'werror=true'])
+  default_options: ['c_std=gnu17', 'warning_level=3', 'werror=true'])
 
 # The daemon depends on WPE WebKit and GLib alone, never on Node, so a Node upgrade cannot break it.
 dependencies = [
@@ -12,6 +12,8 @@ dependencies = [
   dependency('gio-2.0'),
   dependency('gio-unix-2.0'),
   dependency('json-glib-1.0'),
+  # WPE Platform's public headers include xkbcommon's.
+  dependency('xkbcommon'),
 ]
 
 host = executable('wpe-node-host',

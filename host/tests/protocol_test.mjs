@@ -183,6 +183,12 @@ try {
 
   connection.end();
 
+  await check("a socket path too long for a Unix socket is refused plainly", () => {
+    const long = spawnSync(host_binary, ["--socket", join(root, "x".repeat(120), "wpe.sock")], { env: environment, encoding: "utf8", timeout: 20000 });
+    assert.notEqual(long.status, 0);
+    assert.match(long.stderr, /longer than a Unix socket path/);
+  });
+
   await check("the daemon stops on SIGTERM and removes its socket", async () => {
     const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
     child.kill("SIGTERM");

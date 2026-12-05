@@ -8,6 +8,7 @@
 
 #include <glib/gstdio.h>
 #include <string.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 typedef struct _Connection Connection;
@@ -525,6 +526,13 @@ static gboolean on_incoming(GSocketService *service, GSocketConnection *socket, 
 // ============================================================================
 
 HostServer *host_server_new(const char *path, GError **error) {
+    // A Unix socket's path has a fixed size; a longer one would be cut short and fail with a misleading error.
+    if (strlen(path) >= sizeof(((struct sockaddr_un *)NULL)->sun_path)) {
+        g_set_error(error, G_IO_ERROR, G_IO_ERROR_FILENAME_TOO_LONG, "the path is longer than a Unix socket path may be (%zu bytes)",
+                    sizeof(((struct sockaddr_un *)NULL)->sun_path) - 1);
+        return NULL;
+    }
+
     // A socket file left by a daemon that is gone refuses connections; one that answers belongs to a running daemon.
     if (g_file_test(path, G_FILE_TEST_EXISTS)) {
         g_autoptr(GSocketClient) client = g_socket_client_new();

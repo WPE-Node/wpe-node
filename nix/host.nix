@@ -7,8 +7,13 @@
   ninja,
   pkg-config,
   nodejs,
+  mesa,
+  shared-mime-info,
+  makeFontsConf,
+  dejavu_fonts,
   glib,
   json-glib,
+  libxkbcommon,
   wpewebkit,
   sanitize ? false,
 }:
@@ -19,15 +24,24 @@ stdenv.mkDerivation {
   src = ../host;
 
   nativeBuildInputs = [ meson ninja pkg-config ];
-  buildInputs = [ glib json-glib wpewebkit ];
+  # libxkbcommon: WPE Platform's headers include it, but the WPE package does not propagate it yet.
+  buildInputs = [ glib json-glib libxkbcommon wpewebkit ];
   nativeCheckInputs = [ nodejs ];
 
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];
 
   # The protocol test runs the daemon with WPE's headless backend; WebKit's own processes need a writable home.
   doCheck = true;
+  mesonCheckFlags = [ "--verbose" ];
   preCheck = ''
     export HOME=$TMPDIR
+    # The build sandbox has no GPU and no /run/opengl-driver: WebKit draws with Skia on the CPU, and Mesa's software
+    # EGL on its surfaceless platform stands in for the display.
+    export WEBKIT_SKIA_ENABLE_CPU_RENDERING=1 LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=surfaceless
+    export __EGL_VENDOR_LIBRARY_FILENAMES=${mesa}/share/glvnd/egl_vendor.d/50_mesa.json
+    export LIBGL_DRIVERS_PATH=${mesa}/lib/dri GBM_BACKENDS_PATH=${mesa}/lib/gbm
+    # Nor a MIME database (file:// pages would load as plain text) or a font configuration.
+    export XDG_DATA_DIRS=${shared-mime-info}/share FONTCONFIG_FILE=${makeFontsConf { fontDirectories = [ dejavu_fonts ]; }}
   '' + lib.optionalString sanitize ''
     export ASAN_OPTIONS=detect_leaks=0:abort_on_error=1
     export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
