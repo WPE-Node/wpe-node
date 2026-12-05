@@ -93,23 +93,25 @@ desktop's light or dark setting for `nativeTheme`, and so on. An app run with `w
 
 ## Platform driver API
 
-The core never talks to the desktop directly. Everything outside the page goes through one TypeScript interface that the
-platform implements. Each call either answers or rejects as unsupported, and the core falls back the way it does for
-inert APIs today.
+The core reaches the desktop, beyond windows and pages, through one TypeScript interface the platform implements
+(`packages/core/src/node/driver.ts`). A desktop installs its driver with `use_driver` before the app starts. Every group
+is optional: one the driver leaves out keeps the core's own behaviour, which is the host daemon's desktop portals for
+dialogs, the shell and notifications, and Electron's answers for a desktop without the rest.
 
-| Group           | Calls                                                                                                             |
-| --------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Surfaces        | Create, show, hide and close a window's toplevel; title, size, state, focus; a role hint (normal, panel, overlay) |
-| Dialogs         | Open, save, message box                                                                                           |
-| Shell           | Open a URL, open a path, show an item in its folder, move to trash                                                |
-| Notifications   | Show, close, actions                                                                                              |
-| Status item     | Rows, menu, activation (`Tray`)                                                                                   |
-| Clipboard       | Read and write text                                                                                               |
-| Theme           | Dark or light, accent colour                                                                                      |
-| Displays        | Screens, work areas, scale factors                                                                                |
-| Lifecycle       | Single instance, start at login, start and stop an app's background service, idle time, power events              |
-| Launch hand-off | Accept "run this app" requests from the `wpe-node` command while the daemon runs                                  |
-| App runner      | Start and stop an app's main code                                                                                 |
+| Group         | Calls                                                                       | Electron API                             | Without it                     |
+| ------------- | --------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------ |
+| dialogs       | `open`, `save`, `message_box`, each with the window it is for               | `dialog`                                 | The daemon's portal dialogs    |
+| shell         | `open_external`, `open_path`, `show_item_in_folder`, `trash_item`           | `shell`                                  | The daemon                     |
+| notifications | `show(spec, events)`, `close(id)`; events: shown, clicked, action, closed   | `Notification`                           | The daemon's notification call |
+| tray          | `create(spec, events)`, `update(spec)`, `destroy(id)`; menus as plain trees | `Tray`, its context `Menu`               | No tray                        |
+| login_items   | `get`, `set`, synchronous as in Electron                                    | `app.get/setLoginItemSettings`           | Never starts at login          |
+| idle          | `idle_time`, `locked`, synchronous                                          | `powerMonitor.getSystemIdleTime/State`   | Never idle                     |
+| power         | `on_battery`, `subscribe(listener)`                                         | `powerMonitor` events, `onBatteryPower`  | Mains power, no events         |
+
+The driver is per process: an app run as a worker thread gets its own core, and its platform installs a driver there
+that forwards to wherever the desktop answers. Screens, the clipboard and the theme stay with the host daemon, which
+already knows them from the display. Window roles belong to the host module a desktop loads into the daemon. Launches
+reach the app runner through `launch.sock`.
 
 There are two layers of "platform": pixels and input belong to the daemon's WPEPlatform display (the built-in Wayland,
 DRM or headless backend, or one a platform supplies); everything above belongs to the platform driver.

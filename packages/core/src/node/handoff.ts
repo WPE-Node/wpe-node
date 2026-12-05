@@ -19,6 +19,7 @@ export type Reply =
   | { started: string } // the app's id; an `ended` line follows when it stops
   | { ended: number }
   | { running: true } // the app already runs in the runner
+  | { standalone: true } // the runner leaves this app to run itself, here
   | { error: string };
 
 export function socket_path(environment: NodeJS.ProcessEnv): string | null {
@@ -36,9 +37,9 @@ export function launch_for(arguments_given: string[], environment: NodeJS.Proces
 }
 
 // Asks the app runner to run the app. Resolves to the app's exit code once it ends there, or to null when the app
-// should run here instead: no runner listens, `WPE_NODE_STANDALONE` is set, or the app already runs there (this launch
-// then reaches it through its own single-instance lock, as a second launch of any app does). The runner refusing the
-// app is an error.
+// should run here instead: no runner listens, `WPE_NODE_STANDALONE` is set, the runner answers that the app runs itself
+// (an app it does not trust to share its process, say), or the app already runs there (this launch then reaches it
+// through its own single-instance lock, as a second launch of any app does). The runner refusing the app is an error.
 export async function hand_to_runner(launch: Launch, environment: NodeJS.ProcessEnv): Promise<number | null> {
   const path = socket_path(environment);
   if (!path || environment.WPE_NODE_STANDALONE) return null;
@@ -74,7 +75,7 @@ export async function hand_to_runner(launch: Launch, environment: NodeJS.Process
         }
         if ("started" in reply) started = true;
         else if ("ended" in reply) settle(reply.ended);
-        else if ("running" in reply) settle(null);
+        else if ("running" in reply || "standalone" in reply) settle(null);
         else if ("error" in reply) settle(new Error(`The app runner did not run the app: ${reply.error}`));
       }
     });
