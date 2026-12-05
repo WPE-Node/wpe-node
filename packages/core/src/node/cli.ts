@@ -2,6 +2,8 @@
 // The wpe-node command, which stands where the electron binary would: `wpe-node <app>` runs an app, and with ELECTRON_RUN_AS_NODE it runs a plain script.
 
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import module from "node:module";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isMainThread } from "node:worker_threads";
@@ -31,12 +33,27 @@ export function find_app(target: string): AppEntry {
 // Running
 // ============================================================================
 
+// Node's compiled code for an app's modules, kept between launches: compiling them is most of an app's start on a phone.
+// NODE_COMPILE_CACHE picks the folder, or $XDG_CACHE_HOME/wpe-node/compile-cache; WPE_NODE_COMPILE_CACHE=0 turns it off.
+export function use_compile_cache(environment: NodeJS.ProcessEnv = process.env): string | null {
+  if (environment.WPE_NODE_COMPILE_CACHE === "0" || !module.enableCompileCache) return null;
+  const folder = environment.NODE_COMPILE_CACHE || join(environment.XDG_CACHE_HOME || join(homedir(), ".cache"), "wpe-node", "compile-cache");
+  return module.enableCompileCache(folder).directory ?? null;
+}
+
+// Node writes the cache as the process exits, which an app ended by a signal never does; this writes what it has so far.
+function keep_compiled(): void {
+  module.flushCompileCache?.();
+}
+
 async function run_as_node(arguments_given: string[]): Promise<void> {
   const [script, ...rest] = arguments_given;
   if (!script) throw new Error("usage: ELECTRON_RUN_AS_NODE=1 wpe-node <script> [arguments]");
   const script_path = resolve(script);
   process.argv = [process.execPath, script_path, ...rest];
+  use_compile_cache();
   await import(pathToFileURL(script_path).href);
+  keep_compiled();
 }
 
 export interface RunOptions {
@@ -68,10 +85,12 @@ export async function run_app(arguments_given: string[], options: RunOptions = {
   (process.versions as Record<string, string>).electron = ELECTRON_VERSION;
   Object.assign(process, { type: "browser", resourcesPath: entry.app_path });
 
+  use_compile_cache();
   const { mark } = await import("./runtime.ts");
   mark("launcher started");
   await import("./register.ts");
   await import(pathToFileURL(entry.main).href);
+  keep_compiled();
 }
 
 // The command hands the app to a platform's app runner when one listens, and runs the app itself otherwise.

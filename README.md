@@ -183,6 +183,7 @@ Closing the connection before `started` also leaves the app to run itself.
 | ---------------------- | ---------------------------------------------------------------------- |
 | `WPE_NODE_RENDERING`   | `hybrid`, `gpu` or `software`                                          |
 | `WPE_NODE_TIMING`      | `1` logs each step of startup and the page's own load times            |
+| `WPE_NODE_COMPILE_CACHE` | `0` turns off the cache of compiled app modules, kept in `$XDG_CACHE_HOME/wpe-node/compile-cache` (or `NODE_COMPILE_CACHE`) so later starts skip compiling |
 | `WPE_NODE_CONSOLE`     | `1` prints the page's console messages                                 |
 | `WPE_NODE_HOST`        | The `wpe-node-host` to start for an app run on its own                 |
 | `WPE_NODE_HOST_SOCKET` | The host daemon's socket to join; empty never joins one                |
