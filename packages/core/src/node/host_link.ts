@@ -7,7 +7,7 @@ import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-import type { DisplayInfo, HostMessage, HostRequest, MainMessage, SharedHostLine, SharedMainLine } from "../shared/protocol.ts";
+import type { DisplayInfo, HostMessage, HostRequest, MainMessage, PowerState, SharedHostLine, SharedMainLine } from "../shared/protocol.ts";
 
 // ============================================================================
 // Rendering
@@ -35,6 +35,7 @@ export function host_environment(base: NodeJS.ProcessEnv, mode: RenderingMode, a
 export interface ReadyInfo {
   displays: DisplayInfo[];
   system_dark: boolean;
+  power?: PowerState;
 }
 
 // What the electron module needs from a window host, whichever backend provides it.
@@ -102,7 +103,7 @@ export class ProtocolHostLink extends EventEmitter implements HostLink {
   #receive(message: HostMessage): void {
     if (message.type === "ready") {
       this.#is_ready = true;
-      this.emit("host_ready", { displays: message.displays, system_dark: message.system_dark });
+      this.emit("host_ready", { displays: message.displays, system_dark: message.system_dark, power: message.power });
       return;
     }
     if (message.type === "response") {

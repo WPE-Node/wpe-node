@@ -1,10 +1,9 @@
 // The platform driver: what the electron module asks of the desktop it runs on, beyond windows and pages (which the
-// host daemon draws). A desktop installs one with `use_driver` before the app starts; each group it leaves out keeps
-// the core's own behaviour: dialogs, shell and notifications through the host daemon's desktop portals, and the rest
-// answered as a desktop without them would (no tray, no login items, never idle, always on mains power).
+// host daemon draws). A desktop installs one with `use_driver` before the app starts; each group it leaves out is
+// answered by the core's driver for ordinary desktops (desktop.ts).
 //
-// The desktop integration module (`@wpe-node/desktop`) is the driver for ordinary Linux desktops. A desktop shell built
-// on WPE-Node implements its own, as X-DE-like shells do to show notifications and tray rows in their own panels.
+// The core's own driver (desktop.ts) answers on ordinary Linux desktops. A desktop shell built on WPE-Node installs its
+// own for the parts it answers itself, such as notifications and tray rows in its own panels.
 
 import type { FileFilter } from "../shared/protocol.ts";
 

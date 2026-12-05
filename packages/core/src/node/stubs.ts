@@ -1,10 +1,11 @@
 // Electron parts with no counterpart in WPE: menus, global shortcuts and the like keep their shape and do nothing. The
-// tray is the desktop's platform driver's to show (driver.ts), when it has one.
+// tray is the desktop's to show, through its platform driver (driver.ts) or the one for ordinary desktops (desktop.ts).
 
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 
-import { driver, type MenuItemSpec, type TraySpec } from "./driver.ts";
+import { part } from "./desktop.ts";
+import type { MenuItemSpec, TraySpec } from "./driver.ts";
 
 // ============================================================================
 // Menus
@@ -138,7 +139,7 @@ export class Tray extends EventEmitter {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
-    if (this.#shown) driver().tray?.destroy(this.#id);
+    if (this.#shown) part("tray").destroy(this.#id);
   }
 
   isDestroyed(): boolean {
@@ -161,8 +162,8 @@ export class Tray extends EventEmitter {
   }
 
   #show(): void {
-    const tray = driver().tray;
-    if (!tray || this.#destroyed) return;
+    const tray = part("tray");
+    if (this.#destroyed) return;
     this.#shown = true;
     tray.create(this.#spec(), {
       click: () => this.emit("click", {}, { x: 0, y: 0, width: 0, height: 0 }, { x: 0, y: 0 }),
@@ -173,7 +174,7 @@ export class Tray extends EventEmitter {
 
   #update(): void {
     if (this.#destroyed) return;
-    if (this.#shown) driver().tray?.update(this.#spec());
+    if (this.#shown) part("tray").update(this.#spec());
     else this.#show();
   }
 

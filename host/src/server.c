@@ -91,6 +91,7 @@ static void session_end(Session *session) {
     session_drop_pending(session);
     session_drop_scheme_requests(session);
     forget_session_theme(session);
+    trays_session_ended(session);
     session->connection = NULL;
 }
 
@@ -105,6 +106,10 @@ static void send_ready(Session *session) {
     json_builder_add_value(builder, list_displays());
     json_builder_set_member_name(builder, "system_dark");
     json_builder_add_boolean_value(builder, desktop_system_dark());
+    json_builder_set_member_name(builder, "power");
+    json_builder_begin_object(builder);
+    add_power_state(builder);
+    json_builder_end_object(builder);
     send_to_app(session, finish_message(builder));
 }
 

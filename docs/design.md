@@ -16,13 +16,12 @@ where the project is going. The [README](../README.md) describes what runs today
 
 ## Parts
 
-WPE-Node is one repository with two packages and a native program:
+WPE-Node is one repository with a package and a native program:
 
-| Part                       | Where              | Package             | What it does                                                      |
-| -------------------------- | ------------------ | ------------------- | ----------------------------------------------------------------- |
-| Core                       | `packages/core`    | `wpe-node`          | Electron compatibility, the app runner, the platform driver API   |
-| WPE host daemon            | `host/`            | ships with the core | One native process that draws every app's windows with WPE WebKit |
-| Desktop integration module | `packages/desktop` | `@wpe-node/desktop` | The platform driver for ordinary Linux desktops                   |
+| Part            | Where           | Package             | What it does                                                                     |
+| --------------- | --------------- | ------------------- | -------------------------------------------------------------------------------- |
+| Core            | `packages/core` | `wpe-node`          | Electron compatibility, the app runner, the platform driver API and its driver for ordinary desktops |
+| WPE host daemon | `host/`         | ships with the core | One native process that draws every app's windows with WPE WebKit, and reaches the desktop's services |
 
 ### Core
 
@@ -69,11 +68,19 @@ UI process for every running app. WebKit starts each page's web process and each
   which also gives a refused close a working close button again, since WPE asks a toplevel to close only once); no
   inspector window (`WEBKIT_INSPECTOR_HTTP_SERVER` serves one to a browser).
 
-### Desktop integration module
+### The driver for ordinary desktops
 
-Implements the platform driver for an ordinary Linux desktop: XDG desktop portals for file dialogs, opening files and
-links and the like, notifications through the desktop's notification service, a StatusNotifierItem for `Tray`, the
-desktop's light or dark setting for `nativeTheme`, and so on. An app run with `wpe-node` on a normal desktop uses it.
+The core's own platform driver (`packages/core/src/node/desktop.ts`), used for every part a desktop's driver leaves
+out, so an Electron app on an ordinary Linux desktop needs nothing more. What needs the desktop's services goes through
+the host daemon, which already speaks D-Bus with GIO, so Node needs no D-Bus library:
+
+- dialogs, opening files and links, and the trash through the XDG desktop portal and GIO;
+- notifications through the desktop's notification service;
+- tray items as StatusNotifierItems with a `com.canonical.dbusmenu` menu, each on a bus connection of its own so a
+  panel drops it as soon as it goes (`host/src/tray.c`); the icon is passed as a folder and name, so nothing decodes it;
+- power and idle from logind (sleep, shutdown, the session's lock and idle hints) and UPower (battery), sent to every
+  app as `power_state` and `power_event` (`host/src/power.c`);
+- starting at login as an XDG autostart entry (`$XDG_CONFIG_HOME/autostart/<app>.desktop`), written by the core.
 
 ## Process model
 
@@ -95,18 +102,17 @@ desktop's light or dark setting for `nativeTheme`, and so on. An app run with `w
 
 The core reaches the desktop, beyond windows and pages, through one TypeScript interface the platform implements
 (`packages/core/src/node/driver.ts`). A desktop installs its driver with `use_driver` before the app starts. Every group
-is optional: one the driver leaves out keeps the core's own behaviour, which is the host daemon's desktop portals for
-dialogs, the shell and notifications, and Electron's answers for a desktop without the rest.
+is optional: one the driver leaves out is answered by the core's driver for ordinary desktops (below).
 
 | Group         | Calls                                                                       | Electron API                             | Without it                     |
 | ------------- | --------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------ |
 | dialogs       | `open`, `save`, `message_box`, each with the window it is for               | `dialog`                                 | The daemon's portal dialogs    |
 | shell         | `open_external`, `open_path`, `show_item_in_folder`, `trash_item`           | `shell`                                  | The daemon                     |
 | notifications | `show(spec, events)`, `close(id)`; events: shown, clicked, action, closed   | `Notification`                           | The daemon's notification call |
-| tray          | `create(spec, events)`, `update(spec)`, `destroy(id)`; menus as plain trees | `Tray`, its context `Menu`               | No tray                        |
-| login_items   | `get`, `set`, synchronous as in Electron                                    | `app.get/setLoginItemSettings`           | Never starts at login          |
-| idle          | `idle_time`, `locked`, synchronous                                          | `powerMonitor.getSystemIdleTime/State`   | Never idle                     |
-| power         | `on_battery`, `subscribe(listener)`                                         | `powerMonitor` events, `onBatteryPower`  | Mains power, no events         |
+| tray          | `create(spec, events)`, `update(spec)`, `destroy(id)`; menus as plain trees | `Tray`, its context `Menu`               | StatusNotifierItem             |
+| login_items   | `get`, `set`, synchronous as in Electron                                    | `app.get/setLoginItemSettings`           | XDG autostart entry            |
+| idle          | `idle_time`, `locked`, synchronous                                          | `powerMonitor.getSystemIdleTime/State`   | logind's idle and lock hints   |
+| power         | `on_battery`, `subscribe(listener)`                                         | `powerMonitor` events, `onBatteryPower`  | logind and UPower              |
 
 The driver is per process: an app run as a worker thread gets its own core, and its platform installs a driver there
 that forwards to wherever the desktop answers. Screens, the clipboard and the theme stay with the host daemon, which
@@ -116,7 +122,7 @@ reach the app runner through `launch.sock`.
 There are two layers of "platform": pixels and input belong to the daemon's WPEPlatform display (the built-in Wayland,
 DRM or headless backend, or one a platform supplies); everything above belongs to the platform driver.
 
-- The core ships no driver of its own; the desktop integration module ships the one for ordinary desktops.
+- The core's own driver serves ordinary desktops; a desktop installs its own only for the parts it answers itself.
 - A desktop shell built on WPE-Node implements the driver itself and does not use the desktop module. It can answer
   dialogs, notifications and the status item in its own shell, give windows roles, and supervise apps' background
   services.
@@ -164,11 +170,11 @@ an armv7 build) carries WebKit's licenses and its source, as Linux distributions
 ## Roadmap
 
 1. Package WPE WebKit 2.54 for Nix (lean: no GStreamer, no legacy libwpe API), and add the launch hand-off.
-2. Define the platform driver API in the core and move today's desktop calls behind it; the desktop module implements it,
-   first with what the host daemon does today, then with portals and StatusNotifierItem.
+2. Define the platform driver API in the core and move today's desktop calls behind it, with a driver for ordinary
+   desktops through the host daemon: portals, notifications, StatusNotifierItem, logind and UPower. (Done.)
 3. Build the WPE host daemon: a spike that shows a page headless and over Wayland, then port the GJS host's behaviour to
    it, speaking the existing protocol, and retire the GJS host. (Done.)
-4. Publish `wpe-node`, then `@wpe-node/desktop` (the desktop module depends on the core, so the core goes first).
+4. Publish `wpe-node`.
 5. Later: armv7 builds for small devices; an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
    File System Access, Web Bluetooth) for the apps that need them.
 

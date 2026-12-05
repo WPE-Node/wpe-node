@@ -31,6 +31,32 @@ export interface LayerSettings {
   margin?: [number, number, number, number];
 }
 
+// What the desktop says of power and idle (logind, UPower); idle_since_us is on the monotonic clock process.hrtime reads.
+export interface PowerState {
+  on_battery: boolean;
+  locked: boolean;
+  idle: boolean;
+  idle_since_us: number;
+}
+
+// A tray item as the host shows it (a StatusNotifierItem): the whole of it each time.
+export interface TrayItem {
+  id: number;
+  icon?: string;
+  tooltip: string;
+  title: string;
+  menu: TrayMenuItem[];
+}
+
+export interface TrayMenuItem {
+  id: number;
+  type: "normal" | "separator" | "checkbox" | "radio" | "submenu";
+  label: string;
+  enabled: boolean;
+  checked: boolean;
+  submenu: TrayMenuItem[];
+}
+
 export interface WindowSettings {
   title: string;
   width: number;
@@ -92,7 +118,10 @@ export type HostRequest =
   | { kind: "trash_item"; path: string }
   | { kind: "notify"; title: string; body: string; icon?: string }
   | { kind: "read_clipboard" }
-  | { kind: "write_clipboard"; text: string };
+  | { kind: "write_clipboard"; text: string }
+  // Shows or changes a tray item; answers where it is on the session bus, { service, path }.
+  | { kind: "set_tray"; tray: TrayItem }
+  | { kind: "remove_tray"; id: number };
 
 export type MainMessage =
   | { type: "create_window"; window_id: number; settings: WindowSettings }
@@ -127,7 +156,7 @@ export type WindowEvent =
   | { kind: "render_process_gone"; reason: string };
 
 export type HostMessage =
-  | { type: "ready"; displays: DisplayInfo[]; system_dark: boolean }
+  | { type: "ready"; displays: DisplayInfo[]; system_dark: boolean; power?: PowerState }
   | { type: "window_event"; window_id: number; event: WindowEvent }
   | { type: "response"; request_id: number; ok: boolean; result?: unknown; error?: string }
   // A call from the page's ipcRenderer.invoke; the main process answers with ipc_reply.
@@ -139,7 +168,10 @@ export type HostMessage =
   // A page's request for a URL in a registered scheme; the main process answers with scheme_reply.
   | { type: "scheme_request"; request_id: number; url: string; method: string; headers: [string, string][] }
   | { type: "displays"; displays: DisplayInfo[] }
-  | { type: "system_theme"; system_dark: boolean };
+  | { type: "system_theme"; system_dark: boolean }
+  | ({ type: "power_state" } & PowerState)
+  | { type: "power_event"; event: "suspend" | "resume" | "lock-screen" | "unlock-screen" | "on-ac" | "on-battery" | "shutdown" }
+  | { type: "tray_event"; tray_id: number; kind: "click" | "right_click" | "menu_click"; item_id?: number };
 
 // The reply to an ipc_invoke, as the page reads it.
 export type IpcReply = { ok: true; payload: string } | { ok: false; error: string };

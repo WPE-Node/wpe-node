@@ -446,6 +446,18 @@ void handle_request(Session *session, JsonObject *message) {
         send_response(session, request_id, null_node(), NULL);
         return;
     }
+    if (g_str_equal(kind, "set_tray")) {
+        g_autoptr(GError) error = NULL;
+        JsonObject *spec = object_member(request, "tray");
+        JsonNode *address = spec ? set_tray(session, spec, &error) : NULL;
+        send_response(session, request_id, address, address ? NULL : error ? error->message : "A tray item needs its spec");
+        return;
+    }
+    if (g_str_equal(kind, "remove_tray")) {
+        remove_tray(session, int_member(request, "id", -1));
+        send_response(session, request_id, null_node(), NULL);
+        return;
+    }
     if (g_str_equal(kind, "trash_item")) {
         const char *path = string_member(request, "path");
         g_autoptr(GFile) file = g_file_new_for_path(path ? path : "");

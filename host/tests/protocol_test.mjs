@@ -111,7 +111,10 @@ try {
   await check("attaching an app answers ready", async () => {
     connection.send({ attach: { app: "notes", name: "Notes" } });
     const ready = await connection.expect((line) => line.app === "notes" && line.message.type === "ready", "ready");
-    assert.deepEqual(ready.message, { type: "ready", displays: [], system_dark: false });
+    // The power state is the machine's own, read from its system bus when it has one.
+    const { power, ...rest } = ready.message;
+    assert.deepEqual(rest, { type: "ready", displays: [], system_dark: false });
+    assert.deepEqual(Object.keys(power).sort(), ["idle", "idle_since_us", "locked", "on_battery"]);
   });
 
   await check("a window loads a page and reports its title", async () => {
@@ -370,6 +373,79 @@ await check("a host started for one app speaks the plain protocol over its stand
     assert.equal(await exited, 0);
   } finally {
     if (own.exitCode === null) own.kill("SIGKILL");
+  }
+});
+
+// A tray item on a private session bus, read back and clicked the way a panel does, with gdbus.
+const has_tool = (name) => spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
+if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a StatusNotifierItem with a dbusmenu menu, whose clicks reach the app", async () => {
+  const bus_socket = join(root, "bus");
+  const bus = spawn("dbus-daemon", ["--session", "--nofork", "--nopidfile", `--address=unix:path=${bus_socket}`], { stdio: "ignore" });
+  const own = spawn(host_binary, ["--stdio"], {
+    env: { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus_socket}`, WPE_NODE_APP_ID: "tray", WPE_NODE_APP_NAME: "Tray" },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  try {
+    for (let tries = 0; !existsSync(bus_socket) && tries < 100; tries++) await new Promise((done) => setTimeout(done, 50));
+    const messages = [];
+    const waiting = [];
+    createInterface({ input: own.stdout }).on("line", (line) => {
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return;
+      }
+      const wait = waiting.find((entry) => entry.match(message));
+      if (wait) {
+        waiting.splice(waiting.indexOf(wait), 1);
+        wait.resolve(message);
+      } else messages.push(message);
+    });
+    const expect = (match, what) => {
+      const found = messages.find(match);
+      if (found) return Promise.resolve(found);
+      return new Promise((resolve, reject) => {
+        setTimeout(() => reject(new Error(`timed out waiting for ${what}`)), 10000);
+        waiting.push({ match, resolve });
+      });
+    };
+    const send = (message) => own.stdin.write(`${JSON.stringify(message)}\n`);
+    const gdbus = (...args) => spawnSync("gdbus", ["call", "--address", `unix:path=${bus_socket}`, ...args], { encoding: "utf8" }).stdout.trim();
+
+    const ready = await expect((message) => message.type === "ready", "ready");
+    assert.deepEqual(Object.keys(ready.power).sort(), ["idle", "idle_since_us", "locked", "on_battery"]);
+    const menu = [
+      { id: 1, type: "checkbox", label: "Mute", enabled: true, checked: true, submenu: [] },
+      { id: 2, type: "submenu", label: "More", enabled: true, checked: false, submenu: [{ id: 3, type: "normal", label: "Inner", enabled: false, checked: false, submenu: [] }] },
+    ];
+    send({ type: "request", request_id: 1, request: { kind: "set_tray", tray: { id: 9, icon: "/icons/tray.png", tooltip: "Tip", title: "Title", menu } } });
+    const set = await expect((message) => message.type === "response" && message.request_id === 1, "set_tray");
+    assert.equal(set.ok, true, set.error);
+    const { service, path } = set.result;
+    const item = (name) => gdbus("--dest", service, "--object-path", path, "--method", "org.freedesktop.DBus.Properties.Get", "org.kde.StatusNotifierItem", name);
+    assert.equal(item("Id"), "(<'tray'>,)");
+    assert.equal(item("IconName"), "(<'tray'>,)");
+    assert.equal(item("IconThemePath"), "(<'/icons'>,)");
+    assert.match(item("ToolTip"), /'Tip'/);
+    const layout = gdbus("--dest", service, "--object-path", `${path}/menu`, "--method", "com.canonical.dbusmenu.GetLayout", "--", "0", "-1", "[]");
+    assert.match(layout, /'label': <'Mute'>.*'toggle-type': <'checkmark'>, 'toggle-state': <1>/);
+    assert.match(layout, /'children-display': <'submenu'>\}, \[<\(3, \{'label': <'Inner'>, 'enabled': <false>\}/);
+
+    gdbus("--dest", service, "--object-path", `${path}/menu`, "--method", "com.canonical.dbusmenu.Event", "--", "1", "clicked", "<''>", "0");
+    assert.equal((await expect((message) => message.type === "tray_event" && message.kind === "menu_click", "menu_click")).item_id, 1);
+    gdbus("--dest", service, "--object-path", path, "--method", "org.kde.StatusNotifierItem.Activate", "--", "0", "0");
+    await expect((message) => message.type === "tray_event" && message.kind === "click" && message.tray_id === 9, "click");
+
+    send({ type: "request", request_id: 2, request: { kind: "remove_tray", id: 9 } });
+    await expect((message) => message.type === "response" && message.request_id === 2, "remove_tray");
+    // The item's own connection is gone, which is how panels know to drop it.
+    const owner = spawnSync("gdbus", ["call", "--address", `unix:path=${bus_socket}`, "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
+      "--method", "org.freedesktop.DBus.NameHasOwner", service], { encoding: "utf8" }).stdout.trim();
+    assert.equal(owner, "(false,)");
+  } finally {
+    own.kill("SIGKILL");
+    bus.kill("SIGKILL");
   }
 });
 

@@ -14,6 +14,7 @@
   makeFontsConf,
   dejavu_fonts,
   glib,
+  dbus,
   json-glib,
   libsoup_3,
   libxkbcommon,
@@ -31,7 +32,8 @@ stdenv.mkDerivation {
   nativeBuildInputs = [ meson ninja pkg-config wrapGAppsNoGuiHook ];
   # libxkbcommon: WPE Platform's headers include it, but the WPE package does not propagate it yet.
   buildInputs = [ glib glib-networking json-glib libsoup_3 libxkbcommon shared-mime-info wayland wpewebkit ];
-  nativeCheckInputs = [ nodejs ];
+  # dbus and gdbus: the protocol test serves a tray item on a private session bus and reads it back as a panel would.
+  nativeCheckInputs = [ nodejs dbus glib.bin ];
 
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];
 

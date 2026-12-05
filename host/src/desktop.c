@@ -166,6 +166,7 @@ static void read_system_theme(void) {
 }
 
 void desktop_start(void) {
+    power_start();
     read_system_theme();
     apply_theme();
     WPEDisplay *display = wpe_display_get_default();

@@ -136,8 +136,10 @@ authorities, including those a NixOS configuration adds.
 ## Platform driver
 
 What an app asks of the desktop beyond its windows (dialogs, the shell, notifications, the tray, starting at login, idle
-time and power events) goes to the desktop's **platform driver** when one is installed, and otherwise to the host
-daemon's desktop portals or Electron's answers for a desktop without them. A desktop installs one before its apps start:
+time and power events) goes to the desktop's **platform driver**. On an ordinary Linux desktop the core's own driver
+answers: portals, the notification service, a StatusNotifierItem for `Tray`, logind and UPower for `powerMonitor`, and an
+XDG autostart entry for `app.setLoginItemSettings`. A desktop shell that answers some of these itself installs a driver
+with just those parts before its apps start:
 
 ```ts
 import { use_driver } from "wpe-node/runtime";
@@ -183,10 +185,9 @@ Closing the connection before `started` also leaves the app to run itself.
 
 The repository is one npm workspace:
 
-| Folder             | Package             | What it is                                                        |
-| ------------------ | ------------------- | ----------------------------------------------------------------- |
-| `packages/core`    | `wpe-node`          | The Electron module and the `wpe-node` command                    |
-| `packages/desktop` | `@wpe-node/desktop` | The platform driver for ordinary Linux desktops (not written yet) |
+| Folder          | Package    | What it is                                                                             |
+| --------------- | ---------- | -------------------------------------------------------------------------------------- |
+| `packages/core` | `wpe-node` | The Electron module, its driver for ordinary desktops, and the `wpe-node` command      |
 
 `host/` is `wpe-node-host`, built with Meson; its protocol test drives the real program on WPE's headless display.
 
