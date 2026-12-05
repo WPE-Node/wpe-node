@@ -112,4 +112,5 @@ has. `scripts/smoke_shared.sh` runs two apps in one shared host the same way and
 
 ## License
 
-GPL-3.0-or-later.
+MIT. WPE-Node links the system's WebKit dynamically; WebKit keeps its own LGPL-2.1 and BSD licenses, so a package that
+ships WebKit itself must carry those licenses and WebKit's source.

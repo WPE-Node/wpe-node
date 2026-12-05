@@ -2,7 +2,7 @@
   "name": "@x-tech-laboratories/x-webview",
   "version": "0.1.0",
   "description": "Runs Electron apps on the system WebKit, drawing through the GPU on devices Chromium cannot use",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/x-tech-laboratories/X-WebView.git"

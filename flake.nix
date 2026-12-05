@@ -67,7 +67,7 @@
 
           meta = {
             description = "Runs Electron apps on the system WebKit";
-            license = pkgs.lib.licenses.gpl3Plus;
+            license = pkgs.lib.licenses.mit;
             mainProgram = "x-webview";
             platforms = [ "x86_64-linux" "aarch64-linux" ];
           };
