@@ -107,10 +107,17 @@ authorities, including those a NixOS configuration adds.
 
 ## Development
 
-`npm run build`, `npm test`, `npm run lint`. `scripts/smoke.sh` runs the sample app in `tests/fixtures/sample_app` on a
-private Xvfb display with real GJS and WebKitGTK from nixpkgs; its page has a strict
-Content-Security-Policy (no eval, no inline script). `scripts/smoke_shared.sh` runs two apps in one shared host the
-same way and checks that they stay apart.
+The repository is one npm workspace:
+
+| Folder             | Package             | What it is                                                        |
+| ------------------ | ------------------- | ----------------------------------------------------------------- |
+| `packages/core`    | `wpe-node`          | The Electron module, the window host, the `wpe-node` command      |
+| `packages/desktop` | `@wpe-node/desktop` | The platform driver for ordinary Linux desktops (not written yet) |
+
+`npm run build`, `npm test`, `npm run coverage` and `npm run lint` run in every package. `packages/core/scripts/smoke.sh`
+runs the sample app in `packages/core/tests/fixtures/sample_app` on a private Xvfb display with real GJS and WebKitGTK
+from nixpkgs; its page has a strict Content-Security-Policy (no eval, no inline script).
+`packages/core/scripts/smoke_shared.sh` runs two apps in one shared host the same way and checks that they stay apart.
 
 ## License
 

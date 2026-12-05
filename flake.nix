@@ -1,5 +1,5 @@
 {
-  description = "WPE-Node — runs Electron apps on the system WebKit";
+  description = "WPE-Node — a lightweight drop-in replacement for Electron on Linux";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -14,7 +14,7 @@
 
         wpe_node = pkgs.buildNpmPackage {
           pname = "wpe-node";
-          version = (builtins.fromJSON (builtins.readFile ./package.json)).version;
+          version = (builtins.fromJSON (builtins.readFile ./packages/core/package.json)).version;
           src = self;
 
           # Read from package-lock.json, so there is no deps hash to keep in step with it.
@@ -39,7 +39,7 @@
 
           buildPhase = ''
             runHook preBuild
-            npm run build
+            npm run build --workspace packages/core
             runHook postBuild
           '';
 
@@ -48,9 +48,11 @@
           # the system's folder, where NixOS also keeps the authorities its configuration adds.
           installPhase = ''
             runHook preInstall
-            npm prune --omit=dev --ignore-scripts
+            rm -rf node_modules
+            npm ci --omit=dev --ignore-scripts --workspace packages/core
+            rm -rf node_modules/wpe-node node_modules/@wpe-node node_modules/.bin
             mkdir -p $out/lib/wpe-node
-            cp -r dist node_modules package.json $out/lib/wpe-node/
+            cp -r packages/core/dist packages/core/package.json node_modules $out/lib/wpe-node/
             makeWrapper ${nodejs}/bin/node $out/bin/wpe-node \
               --add-flags $out/lib/wpe-node/dist/node/cli.js \
               --set WPE_NODE_GJS ${pkgs.gjs}/bin/gjs \
@@ -66,7 +68,7 @@
           '';
 
           meta = {
-            description = "Runs Electron apps on the system WebKit";
+            description = "A lightweight drop-in replacement for Electron on Linux";
             license = pkgs.lib.licenses.mit;
             mainProgram = "wpe-node";
             platforms = [ "x86_64-linux" "aarch64-linux" ];
