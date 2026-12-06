@@ -79,3 +79,16 @@ jobs:
           printf '%s\n' "$SIGNING_KEY" > "$key_file"
           NIX_CACHE_KEY_FILE="$key_file" scripts/publish_nix_cache.sh nix-cache result*
           rm -f "$key_file"
+
+  # Old builds' files are deleted once this one is published, keeping the release under GitHub's 1000 files.
+  prune:
+    needs: wpewebkit
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
+      - name: Delete files no current build uses
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/prune_nix_cache.sh nix-cache .#packages.x86_64-linux.wpewebkit .#packages.aarch64-linux.wpewebkit
