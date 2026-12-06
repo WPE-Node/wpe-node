@@ -1,7 +1,9 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // ============================================================================
@@ -21,7 +23,8 @@ const electron = await import("../src/node/electron.ts");
 const { process_control } = await import("../src/node/runtime.ts");
 const { answer_invoke } = await import("../src/node/windows.ts");
 const { read_user_folder } = await import("../src/node/app.ts");
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, screen, shell, Tray, webContents } = electron;
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, screen, session, shell, Tray, webContents } = electron;
+type DownloadItem = import("../src/node/files.ts").DownloadItem;
 
 const exits: number[] = [];
 process_control.exit = (code) => void exits.push(code);
@@ -234,12 +237,154 @@ describe("dialogs and shell", () => {
     expect(await dialog.showSaveDialog(window, { defaultPath: "/tmp/tasks.csv" })).toEqual({ canceled: false, filePath: "/home/someone/Downloads/tasks.csv" });
     expect(await dialog.showOpenDialog({ properties: ["openFile", "multiSelections"] })).toEqual({ canceled: false, filePaths: ["/home/someone/notes.txt"] });
     expect(await dialog.showMessageBox({ message: "Sure?", buttons: ["No", "Yes"] })).toEqual({ response: 1, checkboxChecked: false });
-    expect(() => dialog.showOpenDialogSync()).toThrow("asynchronous");
     expect(await shell.openPath("/missing")).toBe("No such file");
     expect(await shell.openPath("/present")).toBe("");
     await shell.openExternal("https://example.org");
     shell.showItemInFolder("/present");
     window.destroy();
+  });
+});
+
+describe("net", () => {
+  it("fetches files with their type, and the app's own schemes through its handlers", async () => {
+    const file = join(scratch, "page.html");
+    await writeFile(file, "<p>hi</p>");
+    const response = await net.fetch(pathToFileURL(file).href);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/html");
+    expect(await response.text()).toBe("<p>hi</p>");
+    expect((await net.fetch(pathToFileURL(join(scratch, "missing.png")).href)).status).toBe(404);
+    expect((await net.fetch(pathToFileURL(scratch).href)).status).toBe(404);
+
+    protocol.handle("netcheck", (request) => new Response(`handled ${new URL(request.url).pathname}`));
+    expect(await (await net.fetch("netcheck://app/thing")).text()).toBe("handled /thing");
+  });
+
+  it("makes requests with Node's http, answering as Electron's ClientRequest does", async () => {
+    const server = createServer((request, response) => response.end(`${request.method} ${request.url} ${request.headers["x-check"]}`));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const request = net.request({ url: `http://127.0.0.1:${port}/path?q=1`, method: "POST", headers: { "x-check": "yes" } });
+    const body = await new Promise<string>((resolve) => {
+      request.on("response", (response) => {
+        let text = "";
+        response.on("data", (chunk) => (text += chunk));
+        response.on("end", () => resolve(text));
+      });
+      request.end();
+    });
+    server.close();
+
+    expect(body).toBe("POST /path?q=1 yes");
+    expect(await (await net.fetch(`http://127.0.0.1:${port}/`).catch(() => new Response(null, { status: 599 }))).status).toBe(599);
+    expect(() => net.request("ftp://example.org/")).toThrow("http and https");
+    expect(typeof net.isOnline()).toBe("boolean");
+    expect(net.online).toBe(net.isOnline());
+    expect((await net.resolveHost("localhost")).endpoints.length).toBeGreaterThan(0);
+  });
+});
+
+describe("files a page picks and saves", () => {
+  it("answers a page's file input with the app's open dialog, filtered by what the input accepts", async () => {
+    const window = new BrowserWindow({ show: false });
+    window.webContents.send("fake_file_input");
+
+    const answer = await vi.waitFor(async () => {
+      const found = (await host_messages()).find((message) => message.type === "choose_files");
+      if (!found) throw new Error("no answer yet");
+      return found;
+    });
+    expect(answer).toEqual({ type: "choose_files", chooser_id: 5, paths: ["/home/someone/notes.txt"] });
+    const asked = (await host_messages()).filter((message) => message.type === "request").map((message) => message.request as Record<string, unknown>);
+    expect(asked.findLast((request) => request.kind === "open_dialog")).toMatchObject({
+      window_id: window.id,
+      multiple: true,
+      directory: false,
+      filters: [{ name: "Accepted files", extensions: expect.arrayContaining(["json", "png", "webp"]) }, { name: "All files", extensions: ["*"] }],
+    });
+    window.destroy();
+  });
+
+  it("puts downloads to will-download, which places, cancels or leaves them to a save dialog", async () => {
+    const window = new BrowserWindow({ show: false });
+    const seen: { url: string; state: string; received: number; updated: number; path: string; contents: unknown }[] = [];
+    const finished = new Promise<void>((resolve) => {
+      session.defaultSession.on("will-download", (event: { preventDefault(): void }, item: DownloadItem, contents: unknown) => {
+        const url = item.getURL();
+        if (url.includes("id=1")) item.setSavePath("/home/someone/kept.csv");
+        if (url.includes("id=3")) event.preventDefault();
+        if (url.includes("id=4")) item.setSavePath("/home/someone/broken.csv");
+        let updated = 0;
+        item.on("updated", () => updated++);
+        item.once("done", (_event: unknown, state: string) => {
+          seen.push({ url, state, received: item.getReceivedBytes(), updated, path: item.getSavePath(), contents });
+          if (seen.length === 4) resolve();
+        });
+        expect([item.getFilename(), item.getMimeType(), item.getTotalBytes(), item.getState()]).toEqual(["report.csv", "text/csv", 10, "progressing"]);
+      });
+    });
+    for (const id of [1, 2, 3]) window.webContents.downloadURL(`https://example.org/report?id=${id}`);
+    window.webContents.downloadURL("https://example.org/fail?id=4");
+    await finished;
+
+    const by_id = (id: number) => seen.find((entry) => entry.url.includes(`id=${id}`));
+    expect(by_id(1)).toMatchObject({ state: "completed", received: 10, updated: 1, path: "/home/someone/kept.csv", contents: window.webContents });
+    expect(by_id(2)).toMatchObject({ state: "completed", path: "/home/someone/Downloads/tasks.csv" });
+    expect(by_id(3)).toMatchObject({ state: "cancelled", received: 0 });
+    expect(by_id(4)).toMatchObject({ state: "interrupted", received: 4 });
+    const placed = (await host_messages()).filter((message) => message.type === "download").map((message) => [message.download_id, message.command]);
+    expect(placed).toEqual(
+      expect.arrayContaining([
+        [1, { kind: "set_destination", path: "/home/someone/kept.csv" }],
+        [2, { kind: "set_destination", path: "/home/someone/Downloads/tasks.csv" }],
+        [3, { kind: "cancel" }],
+      ]),
+    );
+    const save = (await host_messages()).filter((message) => message.type === "request").map((message) => message.request as Record<string, unknown>).findLast((request) => request.kind === "save_dialog");
+    expect(save?.default_path).toMatch(/report\.csv$/);
+    window.destroy();
+  });
+});
+
+describe("synchronous dialogs", () => {
+  it("block until a host started for the one request answers", async () => {
+    const window = new BrowserWindow({ show: false });
+    const before = (await host_messages()).length;
+
+    expect(dialog.showOpenDialogSync(window, { properties: ["openDirectory"] })).toEqual(["/home/someone/notes.txt"]);
+    expect(dialog.showSaveDialogSync({ defaultPath: "/tmp/list.m3u" })).toBe("/home/someone/Downloads/tasks.csv");
+    expect(dialog.showMessageBoxSync(window, { message: "Sure?", buttons: ["No", "Yes"] })).toBe(1);
+
+    const sent = (await host_messages()).slice(before);
+    expect(sent.filter((message) => message.type === "fake_started").map((message) => message.args)).toEqual([
+      ["--stdio", "--once"],
+      ["--stdio", "--once"],
+      ["--stdio", "--once"],
+    ]);
+    const requests = sent.filter((message) => message.type === "request").map((message) => message.request as Record<string, unknown>);
+    expect(requests[0]).toMatchObject({ kind: "open_dialog", window_id: null, directory: true, multiple: false });
+    expect(requests[1]).toMatchObject({ kind: "save_dialog", default_path: "/tmp/list.m3u" });
+    window.destroy();
+  });
+
+  it("go to the desktop's driver when it answers them, and say so when it cannot", async () => {
+    const { use_driver } = await import("../src/node/driver.ts");
+    const asked: string[] = [];
+    const dialogs = {
+      open: async () => null,
+      save: async () => null,
+      message_box: async () => 0,
+    };
+    use_driver({ dialogs: { ...dialogs, open_sync: () => (asked.push("open"), null), message_box_sync: () => (asked.push("box"), -1) } });
+    try {
+      expect(dialog.showOpenDialogSync({})).toBeUndefined();
+      expect(dialog.showMessageBoxSync({ message: "Leave?", buttons: ["Stay", "Cancel"] })).toBe(1);
+      expect(dialog.showMessageBoxSync({ message: "Leave?", buttons: ["Stay", "Go"], cancelId: 0 })).toBe(0);
+      expect(() => dialog.showSaveDialogSync({})).toThrow("asynchronous version");
+      expect(asked).toEqual(["open", "box", "box"]);
+    } finally {
+      use_driver({});
+    }
   });
 });
 

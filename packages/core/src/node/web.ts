@@ -2,6 +2,7 @@
 // and URL schemes of the app's own, such as one serving covers, answered for the page through the window host.
 
 import { X509Certificate } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { isIP } from "node:net";
 import { connect, getCACertificates, setDefaultCACertificates } from "node:tls";
 
@@ -47,6 +48,11 @@ export const protocol = {
   registerBufferProtocol: (): boolean => false,
   interceptFileProtocol: (): boolean => false,
 };
+
+// The app's handler for a scheme, for net.fetch.
+export function scheme_handler(scheme: string): SchemeHandler | undefined {
+  return handlers.get(scheme);
+}
 
 // The handler's response for one of the page's requests, read whole so it fits in one message.
 export async function answer_scheme_request(url: string, method: string, headers: [string, string][]): Promise<SchemeReply> {
@@ -148,7 +154,7 @@ function ask_verify_proc(proc: CertificateVerifyProc, hostname: string, pem: str
 
 const web_request = { onBeforeRequest: () => {}, onBeforeSendHeaders: () => {}, onHeadersReceived: () => {}, onCompleted: () => {}, onErrorOccurred: () => {} };
 
-export class Session {
+export class Session extends EventEmitter {
   readonly webRequest = web_request;
   readonly protocol = protocol;
   #verify_proc: CertificateVerifyProc | null = null;
@@ -183,9 +189,6 @@ export class Session {
   }
   setUserAgent(): void {}
   setSpellCheckerEnabled(): void {}
-  on(): this {
-    return this;
-  }
 }
 
 const default_session = new Session();

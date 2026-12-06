@@ -4,8 +4,8 @@ import { EventEmitter } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { DisplayInfo, HostMessage, MainMessage, PowerState } from "../shared/protocol.ts";
-import { daemon_socket_path, host_environment, join_daemon_or_spawn, rendering_mode, spawn_host, type HostLink, type RenderingMode, type SharedHost } from "./host_link.ts";
+import type { DisplayInfo, HostMessage, HostRequest, MainMessage, PowerState } from "../shared/protocol.ts";
+import { daemon_socket_path, host_environment, join_daemon_or_spawn, rendering_mode, request_once, spawn_host, type HostLink, type RenderingMode, type SharedHost } from "./host_link.ts";
 
 // The desktop's platform driver, which a desktop installs before its apps start (driver.ts).
 export { use_driver } from "./driver.ts";
@@ -139,6 +139,12 @@ export function host(): HostLink {
   link.on("exit", () => runtime_events.emit("host_exit"));
   for (const message of host_setup) link.send(message);
   return link;
+}
+
+// A request answered before this returns, by a host started for it alone, for Electron's synchronous calls.
+export function host_request_sync<Result>(request: HostRequest): Result {
+  const program = process.env.WPE_NODE_HOST ?? "wpe-node-host";
+  return request_once<Result>({ host: program, environment: host_environment(process.env, host_state.rendering, app_info.name) }, request);
 }
 
 export function stop_host(): void {

@@ -29,6 +29,13 @@ WPE-Node is one repository with a package and a native program:
   `ipcMain`, `dialog`, `shell`, `session`, `protocol`, ...) and the renderer side the daemon injects into each page
   (`ipcRenderer`, `contextBridge`, the preload). Apps keep working unchanged; APIs that make no sense off Chromium are
   present and inert, as listed in the README.
+- **What runs in the app's own process**: `nativeImage` reads and writes PNG (with Node's zlib) and JPEG (jpeg-js) and
+  resizes in plain JavaScript, so no native image library is needed; `net` is Node's `fetch` and `http`, taking `file:`
+  URLs and the app's own schemes as Electron's does.
+- **Synchronous calls.** Electron's synchronous dialogs block the main process. The core cannot answer them over its
+  link to the daemon while blocked, so it starts a host for the one request (`wpe-node-host --stdio --once`) and waits
+  for it with `spawnSync`; the dialog has no parent window. A desktop's driver can answer them itself (`open_sync`,
+  `save_sync`, `message_box_sync`); one that does not makes them throw.
 - **The app's main process** runs on the system's `node`, so every app shares one Node install and gets its security
   updates from the system.
 - **The link to the host daemon**: JSON lines over a Unix socket, each message tagged with its app, keeping dates, maps,
@@ -74,6 +81,12 @@ UI process for every running app. WebKit starts each page's web process and each
   way to raise, unminimise or keep a minimum size for a toplevel (showing a hidden window gives it a fresh toplevel,
   which also gives a refused close a working close button again, since WPE asks a toplevel to close only once); no
   inspector window (`WEBKIT_INSPECTOR_HTTP_SERVER` serves one to a browser).
+- **Files a page picks and saves** (`host/src/files.c`). A page's file input goes to the app as a `file_chooser` event,
+  which the core answers with the app's open dialog, as Electron shows one; WPE gives the input's accepted types but not
+  its extensions. Each download goes to the app (`download_started`) and waits for it: the core puts it to the
+  session's `will-download`, then sets where it goes, asks with a save dialog, or cancels it. Links to `blob:` and
+  `data:` URLs skip `will-navigate`, since WPE does not say whether a link has a `download` attribute and these are how
+  pages save what they made.
 
 ### The driver for ordinary desktops
 
@@ -184,7 +197,7 @@ an armv7 build) carries WebKit's licenses and its source, as Linux distributions
    it, speaking the existing protocol, and retire the GJS host. (Done.)
 4. Publish `wpe-node`.
 5. armv7l builds for small devices: cross-built in CI (`.github/workflows/cross.yml`), in stages whose jobs run side by
-   side and publish as they go, since a cold build outlasts one hosted job. (Started.)
+   side and publish as they go, since a cold build outlasts one hosted job. (Built and cached for `aarch64-linux`.)
 6. Later: an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
    File System Access, Web Bluetooth) for the apps that need them.
 

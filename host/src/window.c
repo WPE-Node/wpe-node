@@ -338,6 +338,7 @@ void create_window(Session *session, JsonObject *message) {
     g_signal_connect(window->view, "close", G_CALLBACK(on_page_close), window);
     g_signal_connect(window->view, "decide-policy", G_CALLBACK(on_decide_policy), window);
     g_signal_connect(window->view, "create", G_CALLBACK(on_create), window);
+    g_signal_connect(window->view, "run-file-chooser", G_CALLBACK(files_run_chooser), window);
     WPEView *view = wpe_view_of(window);
     if (view) {
         g_signal_connect(view, "closed", G_CALLBACK(on_toplevel_closed), window);
@@ -459,6 +460,8 @@ void session_drop_pending(Session *session) {
     while (g_hash_table_iter_next(&iter, NULL, &value))
         webkit_policy_decision_ignore(value);
     g_hash_table_remove_all(session->decisions);
+    g_hash_table_remove_all(session->choosers);
+    g_hash_table_remove_all(session->downloads);
 }
 
 // ============================================================================
@@ -480,7 +483,9 @@ static void put_decision(Window *window, WebKitPolicyDecision *decision, const c
 }
 
 // A page's own navigation goes to the app's will-navigate, and a new window to its window open handler; loads the app
-// asked for, reloads and history moves go ahead.
+// asked for, reloads and history moves go ahead. So does a link to a blob or data URL: WebKit says nothing of a link's
+// download attribute, and these are how a page saves what it made (an export), which Electron does not put to
+// will-navigate; one without the attribute shows in the window, as it would in a browser.
 static gboolean on_decide_policy(WebKitWebView *view, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, Window *window) {
     (void)view;
     if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE || !window->session)
@@ -497,6 +502,8 @@ static gboolean on_decide_policy(WebKitWebView *view, WebKitPolicyDecision *deci
     gboolean own_load = window->allow_next_navigation;
     window->allow_next_navigation = FALSE;
     if (own_load || navigation == WEBKIT_NAVIGATION_TYPE_RELOAD || navigation == WEBKIT_NAVIGATION_TYPE_BACK_FORWARD)
+        return FALSE;
+    if (url && (g_str_has_prefix(url, "blob:") || g_str_has_prefix(url, "data:")))
         return FALSE;
     put_decision(window, decision, "will_navigate", url);
     return TRUE;
@@ -713,6 +720,11 @@ void window_command(Session *session, JsonObject *message) {
         }
     } else if (g_str_equal(kind, "set_min_size")) {
         // WPE toplevels have no minimum size.
+    } else if (g_str_equal(kind, "download_url")) {
+        const char *url = string_member(command, "url");
+        // Reported through the network session's download-started, as a page's own downloads are.
+        if (url)
+            g_object_unref(webkit_web_view_download_uri(window->view, url));
     } else if (g_str_equal(kind, "reload")) {
         webkit_web_view_reload(window->view);
     } else if (g_str_equal(kind, "open_developer_tools")) {

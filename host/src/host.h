@@ -16,5 +16,6 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC(HostServer, host_server_free)
 
 // Serves the app a host was started for over standard input and output, in the plain protocol, and quits loop when
 // the app hangs up. The app's own session is ready at once, with its website data where WebKit keeps it for a
-// program named after the app.
-void host_serve_stdio(GMainLoop *loop, const char *app_id, const char *app_name);
+// program named after the app. With once set, it answers the first request it reads and quits, whether or not its
+// standard input is still open: how an app asks for something synchronously, such as a file dialog Electron blocks on.
+void host_serve_stdio(GMainLoop *loop, const char *app_id, const char *app_name, gboolean once);

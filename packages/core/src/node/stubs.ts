@@ -2,10 +2,10 @@
 // tray is the desktop's to show, through its platform driver (driver.ts) or the one for ordinary desktops (desktop.ts).
 
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
 
 import { part } from "./desktop.ts";
 import type { MenuItemSpec, TraySpec } from "./driver.ts";
+import { NativeImage } from "./image.ts";
 
 // ============================================================================
 // Menus
@@ -201,55 +201,6 @@ export class Tray extends EventEmitter {
     return null;
   }
 }
-
-// ============================================================================
-// nativeImage
-// ============================================================================
-
-export class NativeImage {
-  readonly path: string | undefined;
-
-  constructor(path?: string) {
-    this.path = path;
-  }
-
-  resize(): NativeImage {
-    return this;
-  }
-
-  crop(): NativeImage {
-    return this;
-  }
-
-  isEmpty(): boolean {
-    return !this.path;
-  }
-
-  getSize(): { width: number; height: number } {
-    return { width: 0, height: 0 };
-  }
-
-  setTemplateImage(): void {}
-
-  toPNG(): Buffer {
-    try {
-      return this.path ? readFileSync(this.path) : Buffer.alloc(0);
-    } catch {
-      return Buffer.alloc(0);
-    }
-  }
-
-  toDataURL(): string {
-    return `data:image/png;base64,${this.toPNG().toString("base64")}`;
-  }
-}
-
-export const nativeImage = {
-  createFromPath: (path: string) => new NativeImage(path),
-  createEmpty: () => new NativeImage(),
-  createFromBuffer: () => new NativeImage(),
-  createFromDataURL: () => new NativeImage(),
-};
 
 // ============================================================================
 // Others

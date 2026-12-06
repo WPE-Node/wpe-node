@@ -100,6 +100,8 @@ void send_response(Session *session, gint64 request_id, JsonNode *result, const 
         json_builder_add_value(builder, result);
     }
     send_to_app(session, finish_message(builder));
+    if (session->connection && session->connection->once)
+        host_connection_close(session->connection);
 }
 
 // ============================================================================

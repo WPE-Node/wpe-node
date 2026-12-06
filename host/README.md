@@ -8,6 +8,7 @@ line. See [the design notes](../docs/design.md) for where it fits.
 wpe-node-host                       # the daemon: listens on $XDG_RUNTIME_DIR/wpe-node/wpe.sock
 wpe-node-host --socket path/to.sock # or anywhere else
 wpe-node-host --stdio               # serves the one app that started it, over its standard input and output
+wpe-node-host --stdio --once        # answers the first request it reads, then exits (an app's synchronous dialogs)
 WPE_DISPLAY=wpe-display-headless wpe-node-host   # no screen: tests and servers
 ```
 
@@ -28,9 +29,11 @@ protocol (no `attach`, messages unwrapped) and ends when the app hangs up or qui
 | `execute_javascript` | Awaits a promise, runs statements; the value comes back as JSON, `undefined` as no result       |
 | The desktop          | Screens; the desktop's dark setting (settings portal) and each app's theme; clipboard text      |
 | Requests             | Open URLs and files, show in folder, trash, notify, file dialogs (portal), message boxes        |
+| Files                | A page's file input asks the app; downloads go to the app, which places or cancels them         |
 
 The files: `server.c` (sockets, connections, sessions, dispatch), `window.c` (windows, the page, navigation,
-JavaScript), `requests.c`, `schemes.c`, `desktop.c` (screens, theme) and `protocol.c` (building and reading messages).
+JavaScript), `requests.c`, `schemes.c`, `files.c` (file inputs, downloads), `desktop.c` (screens, theme) and
+`protocol.c` (building and reading messages).
 
 ## Safety
 

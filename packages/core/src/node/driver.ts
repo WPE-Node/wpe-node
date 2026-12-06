@@ -107,6 +107,10 @@ export interface PlatformDriver {
     save(request: SaveDialogRequest): Promise<string | null>;
     // The index of the button chosen.
     message_box(request: MessageBoxRequest): Promise<number>;
+    // The same, answered before returning, for Electron's synchronous dialogs; a driver without them makes those throw.
+    open_sync?(request: OpenDialogRequest): string[] | null;
+    save_sync?(request: SaveDialogRequest): string | null;
+    message_box_sync?(request: MessageBoxRequest): number;
   };
   shell?: {
     open_external(url: string): Promise<void>;

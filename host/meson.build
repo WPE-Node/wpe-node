@@ -36,7 +36,7 @@ includes = include_directories('include')
 
 host = executable('wpe-node-host',
   'src/main.c', 'src/server.c', 'src/protocol.c', 'src/window.c', 'src/requests.c', 'src/schemes.c', 'src/desktop.c',
-  'src/module.c', 'src/tray.c', 'src/power.c',
+  'src/module.c', 'src/tray.c', 'src/power.c', 'src/files.c',
   c_args: c_args,
   include_directories: includes,
   dependencies: dependencies,

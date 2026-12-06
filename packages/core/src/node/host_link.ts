@@ -1,7 +1,7 @@
 // The main process's line to a window host: the protocol over any connection, a host of the app's own, a host shared by
 // many apps, and the host daemon on its socket.
 
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createConnection, type Socket } from "node:net";
 import { join } from "node:path";
@@ -173,6 +173,32 @@ function own_host_connection(options: SpawnHostOptions): HostConnection {
 // Starts a WPE host for this app alone and links to it over its standard input and output.
 export function spawn_host(options: SpawnHostOptions): HostLink {
   return new ProtocolHostLink(own_host_connection(options), (code) => `The window host stopped before it was ready (exit code ${code}); ${missing_host_hint}`);
+}
+
+// One request answered while the app waits, as Electron's synchronous dialogs are: a host started for that request
+// alone (`--once`) answers it and exits. Its windows, such as a message box, are its own.
+export function request_once<Result>(options: SpawnHostOptions, request: HostRequest): Result {
+  const args = ["--stdio", "--once", ...(options.module ? ["--module", options.module] : [])];
+  const run = spawnSync(options.host, args, {
+    env: options.environment,
+    input: `${JSON.stringify({ type: "request", request_id: 1, request })}\n`,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "inherit"],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (run.error) throw new Error(`Could not start the window host: ${run.error.message}; ${missing_host_hint}`);
+  for (const line of run.stdout.split("\n")) {
+    let message: HostMessage;
+    try {
+      message = JSON.parse(line) as HostMessage;
+    } catch {
+      continue;
+    }
+    if (message.type !== "response" || message.request_id !== 1) continue;
+    if (!message.ok) throw new Error(message.error ?? "The window host refused the request.");
+    return message.result as Result;
+  }
+  throw new Error(`The window host ended without answering (exit code ${run.status}).`);
 }
 
 // ============================================================================
