@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { builtinModules } from "node:module";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const page_electron = fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../page/electron.ts" : "../page/electron.js", import.meta.url));
@@ -33,6 +33,7 @@ function with_own_node_on_path<Result>(start: () => Result): Result {
 
 export async function bundle_preload(preload_path: string): Promise<string> {
   const esbuild = await import("esbuild-wasm");
+  // The bundler's helper process holds hundreds of megabytes, which a phone needs back, whether or not the bundle was made.
   const result = await with_own_node_on_path(() => esbuild.build({
     entryPoints: [preload_path],
     bundle: true,
@@ -50,9 +51,7 @@ export async function bundle_preload(preload_path: string): Promise<string> {
         },
       },
     ],
-  }));
-  // The bundler's helper process holds hundreds of megabytes, which a phone needs back.
-  await esbuild.stop();
+  })).finally(() => esbuild.stop());
   return result.outputFiles[0]?.text ?? "";
 }
 
@@ -83,14 +82,6 @@ export async function write_into(folder: string, preload_path: string): Promise<
   return output;
 }
 
-// The preloads of an app folder: electron-vite's out/preload when there is one, otherwise the scripts in the folder itself.
-export async function find_preloads(folder: string): Promise<string[]> {
-  const preload_folder = join(folder, "out", "preload");
-  const searched = await stat(preload_folder).then((details) => (details.isDirectory() ? preload_folder : folder), () => folder);
-  const names = await readdir(searched);
-  return names.filter((name) => /\.(c|m)?js$/.test(name) && !name.endsWith(".wpe-node.js")).map((name) => join(searched, name));
-}
-
 // Bundling is slow on a phone, so a build-time bundle is used when it is current, and otherwise each bundle is cached by the preload's path, size and change time.
 export async function cached_preload(preload_path: string, cache = cache_folder()): Promise<string> {
   const details = await stat(preload_path);
@@ -116,4 +107,91 @@ export async function cached_preload(preload_path: string, cache = cache_folder(
     }
     return source;
   }
+}
+
+// ============================================================================
+// Finding an app's preloads
+// ============================================================================
+
+interface Manifest {
+  main?: string;
+  "wpe-node"?: { preloads?: string[] };
+}
+
+const script = /\.(c|m)?js$/;
+// A preload's file name says so: preload.js, preload.cjs, main_window.preload.mjs, window-preload.js; not preloader.js.
+const preload_name = /(^|[._-])preload([._-]|$)/i;
+
+async function read_manifest(folder: string): Promise<Manifest> {
+  return readFile(join(folder, "package.json"), "utf8").then((text) => JSON.parse(text) as Manifest, () => ({}));
+}
+
+// The app's main, as the command finds it: a preload never runs the main process's code.
+async function main_of(folder: string, manifest: Manifest): Promise<string> {
+  const main = resolve(folder, manifest.main ?? "index.js");
+  return (await stat(main).then((details) => details.isDirectory(), () => false)) ? join(main, "index.js") : main;
+}
+
+async function scripts_in(folder: string, wanted: (name: string) => boolean, deep: boolean): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    const path = join(folder, entry.name);
+    if (deep && entry.isDirectory() && entry.name !== "node_modules" && !entry.name.startsWith(".")) found.push(...(await scripts_in(path, wanted, deep)));
+    else if (entry.isFile() && script.test(entry.name) && !entry.name.endsWith(".wpe-node.js") && wanted(entry.name)) found.push(path);
+  }
+  return found.sort();
+}
+
+// The preloads of an app folder, which are what its windows name in webPreferences.preload, found without running the app:
+// those its package.json lists under "wpe-node": { "preloads": [...] }; otherwise the scripts in electron-vite's out/preload;
+// otherwise the scripts below the folder (outside node_modules and dot folders) whose name says preload. Never the app's main.
+export async function find_preloads(folder: string): Promise<string[]> {
+  const manifest = await read_manifest(folder);
+  const main = await main_of(folder, manifest);
+  const declared = manifest["wpe-node"]?.preloads;
+  const preload_folder = join(folder, "out", "preload");
+  const found = declared
+    ? declared.map((path) => resolve(folder, path))
+    : (await stat(preload_folder).then((details) => details.isDirectory(), () => false))
+      ? await scripts_in(preload_folder, () => true, false)
+      : await scripts_in(folder, (name) => preload_name.test(name.replace(script, "")), true);
+  return found.filter((path) => path !== main);
+}
+
+export interface BundleOutput {
+  log(line: string): void;
+  error(line: string): void;
+}
+
+// Bundles the preloads of each app folder given, or each preload file given as it is, beside each preload or into a folder.
+// Each is bundled on its own: one that fails is reported with its error and the rest are still bundled. Answers how many failed.
+export async function bundle_targets(targets: string[], into?: string, output: BundleOutput = console): Promise<number> {
+  let tried = 0;
+  let failed = 0;
+  const fail = (path: string, doing: string, error: unknown) => {
+    failed += 1;
+    output.error(`wpe-node: could not ${doing} ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  };
+  for (const target of targets) {
+    const path = resolve(target);
+    let preloads: string[];
+    try {
+      preloads = (await stat(path)).isDirectory() ? await find_preloads(path) : [path];
+    } catch (error) {
+      tried += 1;
+      fail(path, "read", error);
+      continue;
+    }
+    if (!preloads.length) output.error(`wpe-node: no preloads found in ${path}`);
+    for (const preload of preloads) {
+      tried += 1;
+      try {
+        output.log(into ? await write_into(into, preload) : await write_prebuilt(preload));
+      } catch (error) {
+        fail(preload, "bundle", error);
+      }
+    }
+  }
+  if (failed) output.error(`wpe-node: ${failed} of ${tried} preloads failed to bundle`);
+  return failed;
 }
