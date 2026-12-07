@@ -14,6 +14,19 @@ wpe-node path/to/app            # runs the app whose package.json names its main
 wpe-node --bundle path/to/app   # bundles the app's preloads at build time
 ```
 
+`--bundle` writes each preload's bundle beside it (`preload.js.wpe-node.js`), and `--bundle-into <folder>` writes them
+to a folder of their own, named by content. Either takes app folders or preload files; a file is bundled as given. In
+an app folder the preloads are, in this order of preference:
+
+1. the scripts its `package.json` lists, as `"wpe-node": { "preloads": ["dist/preload.js"] }`;
+2. otherwise the scripts in electron-vite's `out/preload`;
+3. otherwise the scripts below the folder, outside `node_modules` and dot folders, whose name says preload, such as
+   `preload.js`, `preload.mjs` or `main_window.preload.cjs`.
+
+The app's `main` is never taken for a preload. A preload that is not found is bundled when its window first opens
+instead. Each preload is bundled on its own: one that fails is reported on stderr with its error, the rest are still
+bundled, and the command then exits with 1 so a build notices.
+
 ## How it works
 
 | Part              | Electron                         | WPE-Node                                                                         |

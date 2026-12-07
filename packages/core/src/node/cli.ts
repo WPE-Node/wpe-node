@@ -107,13 +107,10 @@ async function launch_app(arguments_given: string[]): Promise<void> {
 
 // `wpe-node --bundle <app or preload>...` bundles preloads at build time beside each preload, so a phone never bundles at startup;
 // `--bundle-into <folder>` puts them in a folder of their own instead, for a package that cannot write beside the app.
+// A preload that fails is reported and the rest are still bundled; the command then exits with 1.
 async function bundle_preloads(targets: string[], into?: string): Promise<void> {
-  const { find_preloads, write_into, write_prebuilt } = await import("./preload.ts");
-  for (const target of targets.length ? targets : ["."]) {
-    const path = resolve(target);
-    const preloads = statSync(path).isDirectory() ? await find_preloads(path) : [path];
-    for (const preload of preloads) console.log(into ? await write_into(into, preload) : await write_prebuilt(preload));
-  }
+  const { bundle_targets } = await import("./preload.ts");
+  if (await bundle_targets(targets.length ? targets : ["."], into)) process.exitCode = 1;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
@@ -123,7 +120,9 @@ if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToP
     : arguments_given[0] === "--bundle"
       ? bundle_preloads(arguments_given.slice(1))
       : arguments_given[0] === "--bundle-into"
-        ? bundle_preloads(arguments_given.slice(2), arguments_given[1])
+        ? arguments_given[1]
+          ? bundle_preloads(arguments_given.slice(2), arguments_given[1])
+          : Promise.reject(new Error("usage: wpe-node --bundle-into <folder> [app or preload]..."))
         : launch_app(arguments_given);
   run.catch((error: unknown) => {
     console.error(error);

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -52,6 +52,30 @@ describe("wpe-node command", () => {
 
     expect(stdout.trim()).toBe(join(folder, "out", "preload", "index.mjs.wpe-node.js"));
     expect(await readFile(stdout.trim(), "utf8")).toContain("exposeInMainWorld");
+  });
+  it("bundles an app's preload and not its main or its page's scripts", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-bundle-"));
+    await cp(new URL("./fixtures/sample_app", import.meta.url).pathname, folder, { recursive: true });
+
+    const { stdout } = await run(process.execPath, [cli, "--bundle", folder]);
+
+    expect(stdout.trim()).toBe(join(folder, "preload.mjs.wpe-node.js"));
+    expect((await readdir(folder)).filter((name) => name.endsWith(".wpe-node.js"))).toEqual(["preload.mjs.wpe-node.js"]);
+  });
+
+  it("bundles every preload when one fails, says which failed and why, and exits with 1", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-bundle-"));
+    await writeFile(join(folder, "preload-broken.mjs"), 'import { app } from "electron"; app.quit();');
+    await writeFile(join(folder, "preload.mjs"), 'import { contextBridge } from "electron"; contextBridge.exposeInMainWorld("probe", {});');
+
+    const failure = await run(process.execPath, [cli, "--bundle", folder]).then(() => null, (error: { code: number; stdout: string; stderr: string }) => error);
+
+    expect(failure?.code).toBe(1);
+    expect(failure?.stdout.trim()).toBe(join(folder, "preload.mjs.wpe-node.js"));
+    expect(failure?.stderr).toContain(`could not bundle ${join(folder, "preload-broken.mjs")}`);
+    expect(failure?.stderr).toContain('No matching export in');
+    expect(failure?.stderr).toContain("1 of 2 preloads failed");
+    expect(await readFile(join(folder, "preload.mjs.wpe-node.js"), "utf8")).toContain("exposeInMainWorld");
   });
 });
 
