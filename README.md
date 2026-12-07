@@ -217,6 +217,12 @@ runs the sample app in `packages/core/tests/fixtures/sample_app` on WPE's headle
 `packages/core/scripts/smoke_shared.sh` runs two apps in one shared host the same way and checks that they stay apart,
 and `smoke_daemon.sh` runs the sample app through a running host daemon.
 
+## Releasing
+
+`wpe-node` is published to npm by `.github/workflows/release.yml` when a tag naming the core package's version (such as
+`v0.2.0`) is pushed: it builds, tests and publishes with provenance. npm trusts that workflow as the package's publisher,
+so the repository holds no npm token.
+
 ## License
 
 MIT. WPE-Node links the system's WebKit dynamically; WebKit keeps its own LGPL-2.1 and BSD licenses, so a package that
