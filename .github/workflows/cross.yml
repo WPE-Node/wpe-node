@@ -17,9 +17,10 @@ on:
         default: "1"
   pull_request:
     paths: [flake.nix, flake.lock, nix/**, scripts/publish_*.sh, .github/workflows/cross*.yml]
+  # On main also when the host or the core changes, so the armv7 host and wpe-node in the cache stay current.
   push:
     branches: [main]
-    paths: [flake.nix, flake.lock, nix/**]
+    paths: [flake.nix, flake.lock, nix/**, host/**, packages/core/**, package-lock.json]
 
 permissions:
   contents: write
