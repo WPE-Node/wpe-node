@@ -40,6 +40,8 @@
               nodejs = build_nodejs;
 
               nativeBuildInputs = [ pkgs.buildPackages.makeWrapper ];
+              # So the fixup points the package's #! lines at the platform's Node, not the build machine's.
+              buildInputs = [ nodejs ];
 
               buildPhase = ''
                 runHook preBuild
