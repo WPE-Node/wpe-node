@@ -120,6 +120,9 @@
       in
       {
         packages.default = wpe_node;
+        # The Node WPE-Node runs on, for a program (a desktop session, say) that uses the core as a library.
+        packages.nodejs = nodejs;
+        packages.nodejs-armv7l = armv7l.nodejs;
         packages.wpewebkit = wpewebkit;
         packages.host = host;
         packages.wpe-node-armv7l = armv7l.wpe_node;
