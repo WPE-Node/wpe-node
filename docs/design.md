@@ -68,6 +68,10 @@ UI process for every running app. WebKit starts each page's web process and each
 - **Software compositors.** A compositor without linux-dmabuf (drawing with pixman, nested in a VM) cannot take the
   DMA-BUFs WebKit draws into, so stock WPE shows nothing there. The patch has the display report no DRM device then,
   and WebKit's web processes draw into shared memory instead.
+- **A display switched off.** On a bare screen (WPE's DRM backend, no compositor), stock WPE takes a CRTC that is
+  switched off but keeps its mode as already set, skips the modeset that would turn it on, and the kernel then refuses
+  every commit. A second patch (`nix/patches/wpewebkit-drm.patch`, also to be offered upstream) counts such a CRTC as
+  unset, so the first frame turns it on.
 - **Shell windows belong to the desktop.** Ordinary apps never need layer-shell surfaces or lock screens, so the core
   has none. The patch adds one generic hook instead, a toplevel with an `external-role`: WPE gives its surface no
   xdg_toplevel, the code that made it gives the surface a role and reports its configures, and WPE holds frames back

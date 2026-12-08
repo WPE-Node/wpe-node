@@ -1,0 +1,20 @@
+WPE-Node's change to WPEPlatform's DRM backend, to be offered upstream:
+
+- A CRTC that is switched off but keeps its mode (ACTIVE 0, as after DPMS off) is not taken as already set: the
+  first commit then carries the modeset that turns it on. Before, WPE skipped it, and the kernel refused the commit
+  ("requesting event but off"), so nothing was ever shown.
+
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-07 23:44:55.252548618 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-07 23:44:55.283549309 -0500
+@@ -74,7 +74,9 @@
+     , m_bufferID(crtc->buffer_id)
+     , m_properties(WTF::move(properties))
+ {
+-    if (crtc->mode_valid)
++    // A CRTC switched off (ACTIVE 0, as after DPMS off) keeps its mode, but a commit to it still needs the modeset
++    // that turns it on: the kernel refuses a page flip event on an inactive CRTC.
++    if (crtc->mode_valid && (!m_properties.active.first || m_properties.active.second))
+         m_currentMode = crtc->mode;
+ }
+ 
