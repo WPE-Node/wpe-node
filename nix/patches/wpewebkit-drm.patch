@@ -5,10 +5,11 @@ WPE-Node's changes to WPEPlatform's DRM backend, to be offered upstream:
   ("requesting event but off"), so nothing was ever shown.
 - A touchpad gets tap-to-click, which libinput leaves off by default: on a touchpad with no button (Google Glass) a
   tap was otherwise no click at all.
-- The seat (input and the cursor) follows the view that holds the toplevel, not the view made last. The screen shows
-  one view at a time; a hidden view made after the shown one took its input and cursor, and the shown view stopped
-  drawing after its first frame, so switching windows (hide one, show another) never worked.
-
+- A second view no longer hangs the UI process. Every view watches the display's one DRM fd, so each page-flip event
+  woke all of them; the first read it, and the next blocked for good in drmHandleEvent's read(). A view now reads only
+  when the fd still has an event, so the shown view no longer stops after its first frame and windows can switch.
+- The seat (input and the cursor) follows the view that holds the toplevel, the one on screen, not the view made
+  last, which could be a hidden window.
 diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp
 --- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp	2026-12-08 08:55:05.480455447 -0500
 +++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp	2026-12-08 08:55:05.569457048 -0500
@@ -96,8 +97,16 @@ diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.h b/Source/WebKit/WPEPl
      WPEModifiers modifiers() const;
 diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp
 --- a/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp	2026-12-08 08:55:05.482455482 -0500
-+++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp	2026-12-08 08:55:05.569457048 -0500
-@@ -80,10 +80,13 @@
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp	2026-12-08 13:55:56.640548012 -0500
+@@ -34,6 +34,7 @@
+ #include <drm_fourcc.h>
+ #include <glib-unix.h>
+ #include <optional>
++#include <poll.h>
+ #include <wtf/FastMalloc.h>
+ #include <wtf/OptionSet.h>
+ #include <wtf/RunLoop.h>
+@@ -80,10 +81,13 @@
      auto* view = WPE_VIEW(object);
      g_signal_connect(view, "notify::toplevel", G_CALLBACK(+[](WPEView* view, GParamSpec*, gpointer) {
          auto* toplevel = wpe_view_get_toplevel(view);
@@ -111,3 +120,16 @@ diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp b/Source/WebKit/WPE
  
          int width;
          int height;
+@@ -113,6 +117,12 @@
+             return G_SOURCE_REMOVE;
+ 
+         if (condition & G_IO_IN) {
++            // Every view watches the display's one DRM fd, so all of them wake for each event but only the first
++            // reads it; drmHandleEvent's read() blocks, so a view that finds nothing left must not call it, or the
++            // main loop hangs for good once a second view exists.
++            struct pollfd pfd = { fd, POLLIN, 0 };
++            if (poll(&pfd, 1, 0) <= 0 || !(pfd.revents & POLLIN))
++                return G_SOURCE_CONTINUE;
+             auto* priv = WPE_VIEW_DRM(userData)->priv;
+             drmHandleEvent(fd, &priv->eventContext);
+         }
