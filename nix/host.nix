@@ -43,6 +43,12 @@ stdenv.mkDerivation {
   # dbus and gdbus: the protocol test serves a tray item on a private session bus and reads it back as a panel would.
   nativeCheckInputs = lib.optionals can_test [ nodejs dbus glib.bin ];
 
+  # wrapGAppsHook adds only GSettings schemas and GIO modules: the MIME database goes last in XDG_DATA_DIRS, so a
+  # system without one (a minimal board image) still types an app's file:// pages, and a system's own comes first.
+  preFixup = ''
+    gappsWrapperArgs+=(--suffix XDG_DATA_DIRS : ${shared-mime-info}/share)
+  '';
+
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];
 
   # The protocol test runs the daemon with WPE's headless backend; WebKit's own processes need a writable home. A cross
