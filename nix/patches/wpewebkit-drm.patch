@@ -1,12 +1,14 @@
-WPE-Node's change to WPEPlatform's DRM backend, to be offered upstream:
+WPE-Node's changes to WPEPlatform's DRM backend, to be offered upstream:
 
 - A CRTC that is switched off but keeps its mode (ACTIVE 0, as after DPMS off) is not taken as already set: the
   first commit then carries the modeset that turns it on. Before, WPE skipped it, and the kernel refused the commit
   ("requesting event but off"), so nothing was ever shown.
+- A touchpad gets tap-to-click, which libinput leaves off by default: on a touchpad with no button (Google Glass) a
+  tap was otherwise no click at all.
 
 diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp
---- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-07 23:44:55.252548618 -0500
-+++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-07 23:44:55.283549309 -0500
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-08 07:32:15.669706477 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-08 07:32:15.692707033 -0500
 @@ -74,7 +74,9 @@
      , m_bufferID(crtc->buffer_id)
      , m_properties(WTF::move(properties))
@@ -18,3 +20,20 @@ diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp b/Source/WebKit/WPEPlat
          m_currentMode = crtc->mode;
  }
  
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp	2026-12-08 07:32:15.669706477 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp	2026-12-08 07:32:15.746708337 -0500
+@@ -223,8 +223,12 @@
+ {
+     bool changed = false;
+     if (libinput_device_has_capability(device, LIBINPUT_DEVICE_CAP_POINTER)) {
+-        if (eventType == DeviceEventType::Added)
++        if (eventType == DeviceEventType::Added) {
+             m_pointer.deviceCount++;
++            // libinput leaves tapping off by default, so a touchpad with no button (Google Glass) could never click.
++            if (libinput_device_config_tap_get_finger_count(device) > 0)
++                libinput_device_config_tap_set_enabled(device, LIBINPUT_CONFIG_TAP_ENABLED);
++        }
+         else
+             m_pointer.deviceCount--;
+         changed = true;
