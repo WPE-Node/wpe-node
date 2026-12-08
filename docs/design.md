@@ -73,6 +73,8 @@ UI process for every running app. WebKit starts each page's web process and each
   every commit. A second patch (`nix/patches/wpewebkit-drm.patch`, also to be offered upstream) counts such a CRTC as
   unset, so the first frame turns it on. It also turns on tap-to-click for touchpads, which libinput leaves off: a
   touchpad with no button (Google Glass's) could otherwise never click.
+  And it gives the seat (input, cursor) to the view that holds the toplevel rather than to the view made last, so an
+  app can switch windows on the one-window screen: hide the shown window, then show the next.
 - **Shell windows belong to the desktop.** Ordinary apps never need layer-shell surfaces or lock screens, so the core
   has none. The patch adds one generic hook instead, a toplevel with an `external-role`: WPE gives its surface no
   xdg_toplevel, the code that made it gives the surface a role and reports its configures, and WPE holds frames back
