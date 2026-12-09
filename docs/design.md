@@ -58,7 +58,8 @@ UI process for every running app. WebKit starts each page's web process and each
   with `g_data_input_stream_read_line_async`, on GLib's main loop with no manual polling; ownership uses `g_autoptr` and
   `g_autofree`; and the daemon's tests run under AddressSanitizer and UndefinedBehaviorSanitizer in CI.
 - **Backends:** Wayland on desktops, DRM to draw straight to a screen with no compositor, and headless for tests and
-  servers, chosen by `WPE_DISPLAY`. X11 is not planned; if wanted, it belongs in an out-of-tree WPEPlatform plugin.
+  servers, chosen by `WPE_DISPLAY`. When the display goes away (its compositor exits), the daemon exits with an error rather than
+  waiting: it cannot show anything again, and WPE would report the lost connection on every turn of its loop. X11 is not planned; if wanted, it belongs in an out-of-tree WPEPlatform plugin.
 - **Replaced** the first window host, a GJS program on GTK 3 and WebKitGTK 4.1, speaking the same protocol.
 - **Two ways to run.** As the daemon on `wpe.sock`, for every app; or with `--stdio` for one app, started by that app
   when no daemon runs. Stock WPE names a process's windows once (the Wayland app id comes from the program name), so

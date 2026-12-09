@@ -66,6 +66,24 @@ static gboolean on_signal(gpointer loop) {
     return G_SOURCE_REMOVE;
 }
 
+// Set when the display went away, so the host exits with an error.
+static gboolean display_lost = FALSE;
+
+// A host whose compositor went away cannot show anything again, so it ends, and with it its WebKit processes. WPE keeps
+// reporting the hung-up connection on every turn of the main loop, so staying up would spin a whole core.
+static void on_display_disconnected(WPEDisplay *display, GError *error, gpointer loop) {
+    (void)display;
+    if (display_lost)
+        return;
+    display_lost = TRUE;
+    g_printerr("The display went away: %s\n", error ? error->message : "disconnected");
+    g_main_loop_quit(loop);
+}
+
+static void watch_display(GMainLoop *loop) {
+    g_signal_connect(wpe_display_get_default(), "disconnected", G_CALLBACK(on_display_disconnected), loop);
+}
+
 int main(int argc, char **argv) {
     g_autoptr(GError) error = NULL;
     g_autoptr(GOptionContext) context = g_option_context_new("- one WPE WebKit UI process for every WPE-Node app");
@@ -98,11 +116,12 @@ int main(int argc, char **argv) {
     if (stdio_option) {
         g_autoptr(GMainLoop) loop = g_main_loop_new(NULL, FALSE);
         desktop_start();
+        watch_display(loop);
         host_serve_stdio(loop, g_get_prgname(), g_get_application_name(), once_option);
         g_unix_signal_add(SIGINT, on_signal, loop);
         g_unix_signal_add(SIGTERM, on_signal, loop);
         g_main_loop_run(loop);
-        return 0;
+        return display_lost ? 1 : 0;
     }
 
     g_autofree char *path = socket_option ? g_strdup(socket_option) : default_socket_path(&error);
@@ -123,6 +142,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     desktop_start();
+    watch_display(loop);
     g_unix_signal_add(SIGINT, on_signal, loop);
     g_unix_signal_add(SIGTERM, on_signal, loop);
 
@@ -133,5 +153,5 @@ int main(int argc, char **argv) {
 
     host_server_stop(server);
     g_free(socket_option);
-    return 0;
+    return display_lost ? 1 : 0;
 }
