@@ -1,0 +1,20 @@
+WPE-Node's change to WebCore's media autoplay rules:
+
+- Video plays without a user gesture while the system is in a power saver mode. WebKit otherwise requires a gesture
+  for every video while GLib reports power saving (power-profiles-daemon's power-saver profile), which Electron, whose
+  apps WPE-Node runs, never does: a page that starts a video after it loaded (a player opened from a list, the next
+  episode) got NotAllowedError on a laptop or phone saving power.
+
+diff -ruN a/Source/WebCore/html/HTMLMediaElement.cpp b/Source/WebCore/html/HTMLMediaElement.cpp
+--- a/Source/WebCore/html/HTMLMediaElement.cpp	2026-12-09 16:00:22.354096985 -0500
++++ b/Source/WebCore/html/HTMLMediaElement.cpp	2026-12-09 16:00:22.386097607 -0500
+@@ -731,8 +731,7 @@
+                 mediaSession->addBehaviorRestriction(MediaElementSession::RequireUserGestureForLoad);
+         }
+ 
+-        if (page && page->isLowPowerModeEnabled())
+-            mediaSession->addBehaviorRestriction(MediaElementSession::RequireUserGestureForVideoDueToLowPowerMode);
++        // WPE-Node: a power saver mode does not hold video back until a user gesture, as Electron's never does.
+ 
+         if (page && page->isAggressiveThermalMitigationEnabled())
+             mediaSession->addBehaviorRestriction(MediaElementSession::RequireUserGestureForVideoDueToAggressiveThermalMitigation);

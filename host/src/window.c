@@ -311,8 +311,11 @@ void create_window(Session *session, JsonObject *message) {
         webkit_user_content_manager_add_script(window->content, script);
     }
 
+    // Pages play media without a user gesture, sound or not, as Electron's default autoplay policy lets them.
+    g_autoptr(WebKitWebsitePolicies) policies = webkit_website_policies_new_with_policies("autoplay", WEBKIT_AUTOPLAY_ALLOW, NULL);
     window->view = WEBKIT_WEB_VIEW(g_object_ref_sink(g_object_new(WEBKIT_TYPE_WEB_VIEW, "network-session", session->network,
-                                                                  "user-content-manager", window->content, NULL)));
+                                                                  "user-content-manager", window->content,
+                                                                  "website-policies", policies, NULL)));
     g_object_set_data(G_OBJECT(window->view), WINDOW_KEY, window);
 
     WebKitSettings *web_settings = webkit_web_view_get_settings(window->view);
@@ -320,6 +323,8 @@ void create_window(Session *session, JsonObject *message) {
     webkit_settings_set_allow_universal_access_from_file_urls(web_settings, TRUE);
     webkit_settings_set_enable_developer_extras(web_settings, bool_member(settings, "developer_tools", FALSE));
     webkit_settings_set_javascript_can_access_clipboard(web_settings, TRUE);
+    // Video plays inside the page: WPE's default requires fullscreen for it, which a page can only enter on a click.
+    webkit_settings_set_media_playback_allows_inline(web_settings, TRUE);
     // As in Electron, a page may call window.open without a click; the app's window open handler decides.
     webkit_settings_set_javascript_can_open_windows_automatically(web_settings, TRUE);
     if (g_strcmp0(g_getenv("WPE_NODE_CONSOLE"), "1") == 0)

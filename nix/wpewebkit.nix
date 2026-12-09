@@ -69,7 +69,7 @@ clangStdenv.mkDerivation (finalAttrs: {
 
   # One process showing many apps' windows: an app id per toplevel, and wlr-layer-shell surfaces for desktop shells
   # (panels, docks, backgrounds). Written to be offered upstream.
-  patches = [ ./patches/wpewebkit-wayland.patch ./patches/wpewebkit-drm.patch ];
+  patches = [ ./patches/wpewebkit-wayland.patch ./patches/wpewebkit-drm.patch ./patches/wpewebkit-media.patch ];
 
   nativeBuildInputs = [
     bison

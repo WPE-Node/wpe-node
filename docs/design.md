@@ -78,6 +78,10 @@ UI process for every running app. WebKit starts each page's web process and each
   fd, and a view that wakes after another took the event blocks in read() for good. The patch reads only when an
   event is still there, and gives the seat (input, cursor) to the view that holds the toplevel rather than to the
   view made last, so an app can switch windows on the one-window screen: hide the shown window, then show the next.
+- **Media as Electron plays it.** Pages play audio and video without a user gesture (the host sets the autoplay
+  policy to allow and lets video play inline, not only fullscreen). Stock WebKit also requires a gesture for every
+  video while the system saves power, so a player opened after the page loaded failed on a laptop or phone in a power
+  saver profile; a third patch (`nix/patches/wpewebkit-media.patch`) drops that rule.
 - **Shell windows belong to the desktop.** Ordinary apps never need layer-shell surfaces or lock screens, so the core
   has none. The patch adds one generic hook instead, a toplevel with an `external-role`: WPE gives its surface no
   xdg_toplevel, the code that made it gives the surface a role and reports its configures, and WPE holds frames back
