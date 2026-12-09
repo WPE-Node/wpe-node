@@ -15,6 +15,7 @@ app.whenReady().then(() => {
     const scripts = {
       statements: await window.webContents.executeJavaScript("const doubled = 2 * 3; doubled"),
       promise: await window.webContents.executeJavaScript("Promise.resolve(7)"),
+      statements_promise: await window.webContents.executeJavaScript("const base = 4; new Promise((done) => setTimeout(() => done(base * 2), 10))"),
       failure: await window.webContents.executeJavaScript("missing_name").then(() => "no error", (error) => String(error).includes("missing_name")),
     };
     console.log(JSON.stringify({ report, title, scripts, app: { name: app.getName(), version: app.getVersion(), electron: process.versions.electron } }));
