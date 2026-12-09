@@ -12,6 +12,8 @@
       "https://github.com/WPE-Node/wpe-node/releases/download/nix-cache"
       # The armv7l cross builds and their dependency tree (.github/workflows/cross.yml).
       "https://github.com/WPE-Node/wpe-node/releases/download/nix-cache-armv7l"
+      # What only the armv7l media plugins need, kept apart since a release holds at most 1000 files.
+      "https://github.com/WPE-Node/wpe-node/releases/download/nix-cache-armv7l-media"
     ];
     extra-trusted-public-keys = [ "wpe-node-1:pF0NnI4/p/bLlYNRqxS3brafH5XasCEh8PA/WUTjO7c=" ];
   };
