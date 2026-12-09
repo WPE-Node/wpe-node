@@ -51,6 +51,7 @@
     "prepare": "npm run build"
   },
   "dependencies": {
+    "acorn": "^8.19.0",
     "esbuild-wasm": "^0.28.2",
     "jpeg-js": "^0.4.4"
   },

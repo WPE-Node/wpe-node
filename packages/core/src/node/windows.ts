@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { decode, encode } from "../shared/codec.ts";
 import type { HostMessage, IpcReply, Rectangle, ShellSettings, WindowCommand, WindowEvent } from "../shared/protocol.ts";
+import { plan_completion } from "./completion.ts";
 import { cached_preload } from "./preload.ts";
 import { app_info, host, mark, runtime_events } from "./runtime.ts";
 import { session, type Session } from "./web.ts";
@@ -198,8 +199,11 @@ export class WebContents extends EventEmitter {
     this.#window.command({ kind: "reload" });
   }
 
-  executeJavaScript(code: string): Promise<unknown> {
-    return host().request({ kind: "execute_javascript", window_id: this.id, code });
+  async executeJavaScript(code: string): Promise<unknown> {
+    const plan = plan_completion(code);
+    if (!plan) return host().request({ kind: "execute_javascript", window_id: this.id, code });
+    await host().request({ kind: "execute_javascript", window_id: this.id, code: plan.script });
+    return host().request({ kind: "execute_javascript", window_id: this.id, code: plan.read });
   }
 
   insertCSS(css: string): Promise<string> {
