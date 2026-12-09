@@ -1,6 +1,7 @@
 # WPE WebKit, the GTK-free port of WebKit, built lean for WPE-Node's host daemon: the daemon is C on the WPE Platform API,
-# so there is no GObject introspection, and pages get no media (GStreamer), speech, spellcheck, accessibility bridge or
-# sandbox. The WPE Platform API draws through Wayland, straight to the screen (DRM) or offscreen (headless).
+# so there is no GObject introspection, and pages get no speech, spellcheck, accessibility bridge or sandbox. Media
+# (<video>, <audio>, Media Source Extensions, Web Audio) plays through a lean GStreamer (gstreamer.nix); camera and
+# microphone capture, recording, WebRTC, WebCodecs and encrypted media stay off. The WPE Platform API draws through Wayland, straight to the screen (DRM) or offscreen (headless).
 {
   lib,
   clangStdenv,
@@ -44,7 +45,13 @@
   wayland-protocols,
   libdrm,
   libgbm,
+  gst_all_1,
+  orc,
 }:
+
+let
+  gstreamer = import ./gstreamer.nix { inherit gst_all_1 orc; };
+in
 
 clangStdenv.mkDerivation (finalAttrs: {
   pname = "wpewebkit";
@@ -105,7 +112,7 @@ clangStdenv.mkDerivation (finalAttrs: {
     wayland-protocols
     libdrm
     libgbm
-  ];
+  ] ++ gstreamer.build;
 
   # WPE Platform's public headers include xkbcommon's, and its Wayland headers wayland-client's.
   propagatedBuildInputs = [
@@ -130,7 +137,12 @@ clangStdenv.mkDerivation (finalAttrs: {
     "-DENABLE_SPELLCHECK=OFF"
     "-DENABLE_SPEECH_SYNTHESIS=OFF"
     "-DENABLE_JOURNALD_LOG=OFF"
-    "-DUSE_GSTREAMER=OFF"
+    "-DUSE_GSTREAMER=ON"
+    "-DENABLE_MEDIA_STREAM=OFF"
+    "-DENABLE_MEDIA_RECORDER=OFF"
+    "-DENABLE_WEB_RTC=OFF"
+    "-DENABLE_WEB_CODECS=OFF"
+    "-DENABLE_ENCRYPTED_MEDIA=OFF"
     "-DUSE_ATK=OFF"
     "-DUSE_AVIF=OFF"
     "-DUSE_JPEGXL=OFF"
@@ -142,6 +154,9 @@ clangStdenv.mkDerivation (finalAttrs: {
   '';
 
   requiredSystemFeatures = [ "big-parallel" ];
+
+  # The plugins pages play media with, for the host's wrapper to put on GStreamer's path.
+  passthru.gstreamer_plugins = gstreamer.plugins;
 
   meta = {
     description = "Web content rendering engine, WPE port, built lean for WPE-Node";

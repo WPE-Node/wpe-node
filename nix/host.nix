@@ -47,6 +47,8 @@ stdenv.mkDerivation {
   # system without one (a minimal board image) still types an app's file:// pages, and a system's own comes first.
   preFixup = ''
     gappsWrapperArgs+=(--suffix XDG_DATA_DIRS : ${shared-mime-info}/share)
+    # The GStreamer plugins pages play media with; WebKit's web processes inherit the path from the host.
+    gappsWrapperArgs+=(--prefix GST_PLUGIN_SYSTEM_PATH_1_0 : ${lib.makeSearchPath "lib/gstreamer-1.0" (wpewebkit.gstreamer_plugins or [ ])})
   '';
 
   mesonFlags = lib.optionals sanitize [ "-Db_sanitize=address,undefined" "-Db_lundef=false" ];
