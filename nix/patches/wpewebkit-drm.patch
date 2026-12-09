@@ -5,10 +5,57 @@ WPE-Node's changes to WPEPlatform's DRM backend, to be offered upstream:
   ("requesting event but off"), so nothing was ever shown.
 - A touchpad gets tap-to-click, which libinput leaves off by default: on a touchpad with no button (Google Glass) a
   tap was otherwise no click at all.
-
+- A second view no longer hangs the UI process. Every view watches the display's one DRM fd, so each page-flip event
+  woke all of them; the first read it, and the next blocked for good in drmHandleEvent's read(). A view now reads only
+  when the fd still has an event, so the shown view no longer stops after its first frame and windows can switch.
+- The seat (input and the cursor) follows the view that holds the toplevel, the one on screen, not the view made
+  last, which could be a hidden window.
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp	2026-12-08 08:55:05.480455447 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRM.cpp	2026-12-08 08:55:05.569457048 -0500
+@@ -443,7 +443,10 @@
+ {
+     auto* displayDRM = WPE_DISPLAY_DRM(display);
+     auto* view = WPE_VIEW(g_object_new(WPE_TYPE_VIEW_DRM, "display", display, nullptr));
+-    displayDRM->priv->seat->setView(view);
++    // A view takes the seat when it gets the toplevel (see WPEViewDRM), not when it is made: a hidden view made after
++    // the shown one would otherwise take its input and cursor, and the shown view stopped drawing.
++    if (!wpeDisplayDRMGetSeat(displayDRM).view())
++        displayDRM->priv->seat->setView(view);
+     return view;
+ }
+ 
+@@ -541,6 +544,18 @@
+     return *display->priv->seat;
+ }
+ 
++// The screen shows one view at a time, the one holding the toplevel: input and the cursor go to it.
++void wpeDisplayDRMSetSeatView(WPEDisplayDRM* display, WPEView* view)
++{
++    display->priv->seat->setView(view);
++}
++
++void wpeDisplayDRMReleaseSeatView(WPEDisplayDRM* display, WPEView* view)
++{
++    if (display->priv->seat->view() == view)
++        display->priv->seat->setView(nullptr);
++}
++
+ /**
+  * wpe_display_drm_new:
+  *
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRMPrivate.h b/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRMPrivate.h
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRMPrivate.h	2026-12-08 08:55:05.481455464 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDisplayDRMPrivate.h	2026-12-08 08:55:05.568457030 -0500
+@@ -38,3 +38,5 @@
+ const WPE::DRM::Plane& wpeDisplayDRMGetPrimaryPlane(WPEDisplayDRM*);
+ WPE::DRM::Cursor* wpeDisplayDRMGetCursor(WPEDisplayDRM*);
+ const WPE::DRM::Seat& wpeDisplayDRMGetSeat(WPEDisplayDRM*);
++void wpeDisplayDRMSetSeatView(WPEDisplayDRM*, WPEView*);
++void wpeDisplayDRMReleaseSeatView(WPEDisplayDRM*, WPEView*);
 diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp
---- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-08 07:32:15.669706477 -0500
-+++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-08 07:32:15.692707033 -0500
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-08 08:55:05.479455429 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp	2026-12-08 08:55:05.504455878 -0500
 @@ -74,7 +74,9 @@
      , m_bufferID(crtc->buffer_id)
      , m_properties(WTF::move(properties))
@@ -21,8 +68,8 @@ diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRM.cpp b/Source/WebKit/WPEPlat
  }
  
 diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp
---- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp	2026-12-08 07:32:15.669706477 -0500
-+++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp	2026-12-08 07:32:15.746708337 -0500
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp	2026-12-08 08:55:05.479455429 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp	2026-12-08 08:55:05.504455878 -0500
 @@ -223,8 +223,12 @@
  {
      bool changed = false;
@@ -37,3 +84,52 @@ diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.cpp b/Source/WebKit/WPE
          else
              m_pointer.deviceCount--;
          changed = true;
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.h b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.h
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.h	2026-12-08 08:55:05.479455429 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEDRMSeat.h	2026-12-08 08:55:05.567457012 -0500
+@@ -55,6 +55,7 @@
+     void setAvailableInputDevicesChangedCallback(Function<void(WPEAvailableInputDevices)>&& callback) { m_capabilitiesChangedCallback = WTF::move(callback); }
+ 
+     void setView(WPEView* view);
++    WPEView* view() const { return m_view.get(); }
+ 
+ private:
+     WPEModifiers modifiers() const;
+diff -ruN a/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp b/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp
+--- a/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp	2026-12-08 08:55:05.482455482 -0500
++++ b/Source/WebKit/WPEPlatform/wpe/drm/WPEViewDRM.cpp	2026-12-08 13:55:56.640548012 -0500
+@@ -34,6 +34,7 @@
+ #include <drm_fourcc.h>
+ #include <glib-unix.h>
+ #include <optional>
++#include <poll.h>
+ #include <wtf/FastMalloc.h>
+ #include <wtf/OptionSet.h>
+ #include <wtf/RunLoop.h>
+@@ -80,10 +81,13 @@
+     auto* view = WPE_VIEW(object);
+     g_signal_connect(view, "notify::toplevel", G_CALLBACK(+[](WPEView* view, GParamSpec*, gpointer) {
+         auto* toplevel = wpe_view_get_toplevel(view);
++        auto* display = WPE_DISPLAY_DRM(wpe_view_get_display(view));
+         if (!toplevel) {
+             wpe_view_unmap(view);
++            wpeDisplayDRMReleaseSeatView(display, view);
+             return;
+         }
++        wpeDisplayDRMSetSeatView(display, view);
+ 
+         int width;
+         int height;
+@@ -113,6 +117,12 @@
+             return G_SOURCE_REMOVE;
+ 
+         if (condition & G_IO_IN) {
++            // Every view watches the display's one DRM fd, so all of them wake for each event but only the first
++            // reads it; drmHandleEvent's read() blocks, so a view that finds nothing left must not call it, or the
++            // main loop hangs for good once a second view exists.
++            struct pollfd pfd = { fd, POLLIN, 0 };
++            if (poll(&pfd, 1, 0) <= 0 || !(pfd.revents & POLLIN))
++                return G_SOURCE_CONTINUE;
+             auto* priv = WPE_VIEW_DRM(userData)->priv;
+             drmHandleEvent(fd, &priv->eventContext);
+         }
