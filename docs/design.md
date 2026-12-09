@@ -207,7 +207,9 @@ an armv7 build) carries WebKit's licenses and its source, as Linux distributions
 4. Publish `wpe-node`.
 5. armv7l builds for small devices: cross-built in CI (`.github/workflows/cross.yml`), in stages whose jobs run side by
    side and publish as they go, since a cold build outlasts one hosted job. (Built and cached for `aarch64-linux`.)
-6. Later: an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
+6. Media: WPE WebKit is built without GStreamer, so pages have no `<video>`, `<audio>` or Media Source Extensions yet.
+7. Packaging beyond Nix (AppImage, Flatpak), so apps can ship WPE-Node where Nix is not used.
+8. Later: an optional Chromium sidecar for Chromium-only web APIs (WebUSB, Web Serial,
    File System Access, Web Bluetooth) for the apps that need them.
 
 ## History

@@ -89,7 +89,7 @@ Measured on a PinePhone with the earlier WebKitGTK host, frames per second:
 
 Run alone, each app starts a window host of its own (`wpe-node-host --stdio`), named after the app so its windows carry
 the app's id. When `wpe-node-host` already runs as a daemon on `$XDG_RUNTIME_DIR/wpe-node/wpe.sock`, every app joins it
-instead, so the host's UI process runs once. A socket left behind by a daemon that is gone is passed over. In the
+instead, so the host's UI process runs once (see [docs/benchmarks.md](docs/benchmarks.md) for what that saves). A socket left behind by a daemon that is gone is passed over. In the
 daemon each app's windows carry that app's id, with the flake's WPE package; a stock WPE names every window in a
 process once, so there they all carry `wpe-node`.
 
@@ -161,7 +161,8 @@ For 32-bit Arm (`armv7l`, such as older boards and Google Glass), `packages.<sys
 `host-armv7l` and `wpewebkit-armv7l` are cross-built from `<system>`. CI builds the `aarch64-linux` ones and publishes
 them, with their whole dependency tree (no public cache has armv7l packages), to a second cache, also in the flake's
 settings. A machine of any system can use them by naming the `aarch64-linux` attributes: Nix substitutes them rather
-than building them there.
+than building them there. The armv7l `wpe-node` carries one Node (with its npm and corepack). It draws through the
+device's own GL driver, so a device whose driver Mesa lacks needs that driver to import DMA-BUFs and give EGL fences.
 
 ## Platform driver
 
@@ -229,6 +230,8 @@ runs the sample app in `packages/core/tests/fixtures/sample_app` on WPE's headle
 `wpe-node-host`; its page has a strict Content-Security-Policy (no eval, no inline script).
 `packages/core/scripts/smoke_shared.sh` runs two apps in one shared host the same way and checks that they stay apart,
 and `smoke_daemon.sh` runs the sample app through a running host daemon.
+To check several windows by eye, run a nested labwc (`WLR_BACKENDS=x11`) with grim and wtype: cage shows only its newest
+window and leaves the others black.
 
 ## Releasing
 
