@@ -108,10 +108,11 @@ jobs:
     with:
       name: media
       targets: >-
-        legacyPackages.aarch64-linux.armv7l.gst_all_1.gstreamer
-        legacyPackages.aarch64-linux.armv7l.gst_all_1.gst-plugins-base
-        legacyPackages.aarch64-linux.armv7l.gst_all_1.gst-plugins-good
-        legacyPackages.aarch64-linux.armv7l.gst_all_1.gst-libav
+        packages.aarch64-linux.wpewebkit-armv7l.gstreamer.gstreamer
+        packages.aarch64-linux.wpewebkit-armv7l.gstreamer.base
+        packages.aarch64-linux.wpewebkit-armv7l.gstreamer.good
+        packages.aarch64-linux.wpewebkit-armv7l.gstreamer.libav
+        packages.aarch64-linux.wpewebkit-armv7l.gstreamer.libs-bad
       cache: nix-cache-armv7l-media
 
   apps:
