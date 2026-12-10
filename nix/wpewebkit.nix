@@ -157,6 +157,7 @@ clangStdenv.mkDerivation (finalAttrs: {
 
   # The plugins pages play media with, for the host's wrapper to put on GStreamer's path.
   passthru.gstreamer_plugins = gstreamer.plugins;
+  passthru.gstreamer = gstreamer.packages;
 
   meta = {
     description = "Web content rendering engine, WPE port, built lean for WPE-Node";
