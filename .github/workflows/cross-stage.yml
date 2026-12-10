@@ -1,5 +1,6 @@
 # One stage of the armv7l cross build (cross.yml): builds the given flake attributes on an aarch64 runner, then
-# publishes everything it built that no cache has yet to the nix-cache-armv7l release, whether the build finished,
+# publishes everything it built that no cache has yet to its armv7l release (nix-cache-armv7l, or
+# nix-cache-armv7l-media for the media plugins), whether the build finished,
 # failed or ran out of time. The next stage, or the next run, substitutes that and carries on from there.
 name: cross-stage
 
@@ -16,6 +17,10 @@ on:
       max_jobs:
         type: string
         default: "2"
+      cache:
+        description: The release this stage publishes to; paths the other armv7l release has are not published again.
+        type: string
+        default: nix-cache-armv7l
 
 permissions:
   contents: write
@@ -36,7 +41,7 @@ jobs:
       - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
         with:
           extra_nix_config: |
-            extra-substituters = https://github.com/WPE-Node/wpe-node/releases/download/nix-cache https://github.com/WPE-Node/wpe-node/releases/download/nix-cache-armv7l
+            extra-substituters = https://github.com/WPE-Node/wpe-node/releases/download/nix-cache https://github.com/WPE-Node/wpe-node/releases/download/nix-cache-armv7l https://github.com/WPE-Node/wpe-node/releases/download/nix-cache-armv7l-media
             extra-trusted-public-keys = ${{ vars.NIX_CACHE_PUBLIC_KEY }}
       # The full log is kept as an artifact; the job log shows what is left to build and, on failure, the errors.
       - name: Build
@@ -76,6 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SIGNING_KEY: ${{ secrets.NIX_CACHE_PRIVATE_KEY }}
           TARGETS: ${{ inputs.targets }}
+          CACHE: ${{ inputs.cache }}
           NIX_CACHE_ZSTD_LEVEL: "12"
         run: |
           targets=()
@@ -83,7 +89,9 @@ jobs:
           umask 077
           key_file="$RUNNER_TEMP/cache.key"
           printf '%s\n' "$SIGNING_KEY" > "$key_file"
-          NIX_CACHE_KEY_FILE="$key_file" scripts/publish_new_paths.sh nix-cache-armv7l "${targets[@]}"
+          also=nix-cache-armv7l-media
+          [ "$CACHE" != nix-cache-armv7l-media ] || also=nix-cache-armv7l
+          NIX_CACHE_KEY_FILE="$key_file" NIX_CACHE_ALSO="$also" scripts/publish_new_paths.sh "$CACHE" "${targets[@]}"
           rm -f "$key_file"
       # Marks a stage that ran out of time rather than failed, so cross.yml starts another run to carry on.
       - name: Note running out of time

@@ -2,8 +2,12 @@
 # runners, which cannot run 32-bit Arm code, and publishes the results to the nix-cache-armv7l release. No public cache
 # has armv7l packages, so the whole dependency tree is built here, split into stages whose jobs run side by side:
 #
-#   toolchain -> network, text, graphics (WebKit's libraries) -> wpewebkit -> apps (host daemon, wpe-node) -> prune
-#             -> node (Node.js for armv7l) ---------------------------------->
+#   toolchain -> network, text, graphics (WebKit's libraries) -> media -> wpewebkit -> apps (host daemon, wpe-node) -> prune
+#             -> node (Node.js for armv7l) ------------------------------------------->
+#
+# The media stage builds GStreamer and its plugins before WebKit and publishes them, with whatever else only they
+# need, to their own release, nix-cache-armv7l-media: a GitHub release holds at most 1000 files, and the main release
+# must fit main's build and a pull request's side by side.
 #
 # Every job publishes what it built even when it fails or runs out of time, so a stage never starts over: a run
 # whose stage ran out of time starts the next run itself, and a failed run picks up where it stopped once fixed.
@@ -89,13 +93,26 @@ jobs:
       max_jobs: "1"
 
   wpewebkit:
-    needs: libraries
+    needs: media
     uses: ./.github/workflows/cross-stage.yml
     secrets: inherit
     with:
       name: wpewebkit
       targets: packages.aarch64-linux.wpewebkit-armv7l
       max_jobs: "1"
+
+  media:
+    needs: libraries
+    uses: ./.github/workflows/cross-stage.yml
+    secrets: inherit
+    with:
+      name: media
+      targets: >-
+        legacyPackages.aarch64-linux.armv7l.gst_all_1.gstreamer
+        legacyPackages.aarch64-linux.armv7l.gst_all_1.gst-plugins-base
+        legacyPackages.aarch64-linux.armv7l.gst_all_1.gst-plugins-good
+        legacyPackages.aarch64-linux.armv7l.gst_all_1.gst-libav
+      cache: nix-cache-armv7l-media
 
   apps:
     needs: [wpewebkit, node]
@@ -105,7 +122,7 @@ jobs:
       name: apps
       targets: packages.aarch64-linux.host-armv7l packages.aarch64-linux.wpe-node-armv7l
 
-  # Old builds' files are deleted once this one is published, keeping the release under GitHub's 1000 files.
+  # Old builds' files are deleted once this one is published, keeping each release under GitHub's 1000 files.
   prune:
     needs: apps
     if: github.ref == 'refs/heads/main'
@@ -116,12 +133,15 @@ jobs:
       - name: Delete files no current build uses
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/prune_nix_cache.sh nix-cache-armv7l .#packages.aarch64-linux.host-armv7l .#packages.aarch64-linux.wpe-node-armv7l
+        run: |
+          for tag in nix-cache-armv7l nix-cache-armv7l-media; do
+            scripts/prune_nix_cache.sh "$tag" .#packages.aarch64-linux.host-armv7l .#packages.aarch64-linux.wpe-node-armv7l
+          done
 
   # A stage that ran out of time leaves a timed-out-<stage> artifact; this starts the next run on the same branch,
   # which substitutes everything published so far.
   continue:
-    needs: [toolchain, libraries, node, wpewebkit, apps]
+    needs: [toolchain, libraries, node, wpewebkit, media, apps]
     if: always()
     runs-on: ubuntu-latest
     steps:

@@ -152,7 +152,8 @@ The flake's `packages.default` is `wpe-node` with `wpe-node-host` wired in, for 
 runs it on WPE-Node, with its preloads bundled at build time. `share` names a package whose desktop files and icons come
 along, `environment` sets variables for the app and `path` puts tools on its PATH.
 `packages.host` is `wpe-node-host` alone. `packages.wpewebkit` is the WPE WebKit 2.54 it runs on, built lean (nixpkgs
-has no WPE WebKit): no GStreamer media, no legacy libwpe API, with the WPE Platform's Wayland, DRM and headless
+has no WPE WebKit): media through a lean GStreamer (`<video>`, `<audio>`, Media Source Extensions, Web Audio; no
+camera, recording, WebRTC or encrypted media), no legacy libwpe API, with the WPE Platform's Wayland, DRM and headless
 backends. The flake offers the project's signed binary cache for it, since it takes hours to build.
 Unless `SSL_CERT_DIR` is already set, the launcher sets it to `/etc/ssl/certs`, so Node trusts the system's certificate
 authorities, including those a NixOS configuration adds.
