@@ -1,14 +1,15 @@
 # GStreamer for WPE WebKit's media, kept lean: the core, gst-plugins-base and gst-plugins-good (playback, demuxers,
 # audio and video output), and gst-libav for codecs. WebKit links gst-plugins-bad's mpegts library for video, so that
 # package is built with its libraries only and every plugin feature off: its full build carries libcamera, AJA, RIST
-# and much more into the closure. GStreamer's own package drops its plugin documentation helper, a Python script that
-# alone carried Python (137 MiB) into every app's closure; the plugins are built against that GStreamer.
+# and much more into the closure. GStreamer's own package keeps its plugin documentation helper, a Python script, from
+# naming Python's store path, which alone carried Python (137 MiB) into every app's closure; the plugins are built against that GStreamer.
 { gst_all_1, orc }:
 
 let
   gstreamer = gst_all_1.gstreamer.overrideAttrs (old: {
+    # The plugins' builds look for the script, so it stays, run through env rather than naming Python's store path.
     postFixup = (old.postFixup or "") + ''
-      rm -f $out/libexec/gstreamer-1.0/gst-plugins-doc-cache-generator
+      sed -i '1s|.*|#!/usr/bin/env python3|' $out/libexec/gstreamer-1.0/gst-plugins-doc-cache-generator
     '';
   });
   base = gst_all_1.gst-plugins-base.override { inherit gstreamer; };
