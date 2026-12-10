@@ -8,8 +8,10 @@
 let
   gstreamer = gst_all_1.gstreamer.overrideAttrs (old: {
     # The plugins' builds look for the script, so it stays, run through env rather than naming Python's store path.
+    # A cross build does not install it.
     postFixup = (old.postFixup or "") + ''
-      sed -i '1s|.*|#!/usr/bin/env python3|' $out/libexec/gstreamer-1.0/gst-plugins-doc-cache-generator
+      helper=$out/libexec/gstreamer-1.0/gst-plugins-doc-cache-generator
+      if [ -e "$helper" ]; then sed -i '1s|.*|#!/usr/bin/env python3|' "$helper"; fi
     '';
   });
   base = gst_all_1.gst-plugins-base.override { inherit gstreamer; };
