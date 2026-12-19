@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The parts of Electron that reach the desktop: dialogs, the shell, the theme, the screens, power, notifications and the clipboard.
 // Each goes to the desktop's platform driver when it has that part (driver.ts), and to the driver for ordinary desktops
 // (desktop.ts) otherwise.

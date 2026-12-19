@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // nativeImage: PNG and JPEG images read, resized, cropped and written in the app's own process, as Electron's are. PNG
 // is read and written here with Node's zlib; JPEG through jpeg-js. Pixels are kept as 8-bit RGBA, decoded only when
 // something asks for them, so an icon handed on by its path is never read.

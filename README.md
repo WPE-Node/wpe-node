@@ -242,5 +242,10 @@ so the repository holds no npm token.
 
 ## License
 
-MIT. WPE-Node links the system's WebKit dynamically; WebKit keeps its own LGPL-2.1 and BSD licenses, so a package that
-ships WebKit itself must carry those licenses and WebKit's source.
+[MPL-2.0](LICENSE). Any app may run on WPE-Node and keep its own license. Whoever changes a file of WPE-Node itself and
+distributes the result shares that file's source under the same license. What was published before 2026-12-19 was
+under the MIT license, and that grant stands for those versions.
+
+WPE-Node links the system's WebKit dynamically; WebKit keeps its own LGPL-2.1 and BSD licenses, so a package that ships
+WebKit itself must carry those licenses and WebKit's source. The patches in `nix/patches/` change WebKit and are under
+WebKit's licenses.

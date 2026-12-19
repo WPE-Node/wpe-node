@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # wpe-node-host, the shared WPE WebKit UI process. `sanitize = true` builds it with AddressSanitizer and
 # UndefinedBehaviorSanitizer for the tests.
 {
@@ -73,7 +77,7 @@ stdenv.mkDerivation {
 
   meta = {
     description = "WPE-Node's host daemon: one WPE WebKit UI process for every running app";
-    license = lib.licenses.mit;
+    license = lib.licenses.mpl20;
     mainProgram = "wpe-node-host";
     platforms = lib.platforms.linux;
   };

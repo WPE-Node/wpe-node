@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Turns IPC arguments into text and back, keeping what Electron's structured clone keeps and JSON would lose.
 
 // ============================================================================

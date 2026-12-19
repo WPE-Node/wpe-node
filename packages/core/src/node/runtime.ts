@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // What the electron module's parts share: the app's identity, its backend, the window host once started, and what the host last reported.
 
 import { EventEmitter } from "node:events";

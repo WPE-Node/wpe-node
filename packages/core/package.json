@@ -2,7 +2,7 @@
   "name": "wpe-node",
   "version": "0.1.0",
   "description": "Runs Electron apps on the system WebKit, drawing through the GPU on devices Chromium cannot use",
-  "license": "MIT",
+  "license": "MPL-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/WPE-Node/wpe-node.git",

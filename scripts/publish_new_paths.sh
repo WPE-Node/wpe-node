@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Publishes what a build made that no cache has yet: every store path in the build closure of the given installables
 # (their dependencies and the tools that built them) that exists here, is not a fixed-output download, and is on
 # neither cache.nixos.org nor the release cache TAG. Used for cross builds, whose whole dependency tree is missing

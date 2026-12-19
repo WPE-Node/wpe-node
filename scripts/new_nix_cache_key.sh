@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Creates the signing key for WPE-Node's Nix binary cache, once. The secret key stays in a private file here and in the
 # repository's NIX_CACHE_PRIVATE_KEY secret; the public key goes in the NIX_CACHE_PUBLIC_KEY variable and is printed, for
 # the flake's nixConfig. Nothing secret is printed.

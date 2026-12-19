@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Stands in for the WPE host daemon in tests: answers the protocol from Node and logs every message it gets to FAKE_HOST_LOG.
 // Like the real host it also serves many apps, each attached as a session whose messages are wrapped with its id.
 import { appendFileSync, closeSync } from "node:fs";

@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The main process's line to a window host: the protocol over any connection, a host of the app's own, a host shared by
 // many apps, and the host daemon on its socket.
 

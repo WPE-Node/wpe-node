@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Files a page picks and saves. A page's file input asks the app, which shows its file dialog as Electron does; the
 // app answers with the paths chosen. A download is put to the app (Electron's will-download), which gives it a place
 // or cancels it, and hears how it goes until it is done.

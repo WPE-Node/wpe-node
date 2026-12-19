@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Power and idle, from the system bus: logind says when the machine sleeps or shuts down and whether this session is
 // locked or idle, and UPower whether it runs on battery. Every app hears the state as `power_state` (also in `ready`)
 // and what happens as `power_event`, which Electron's powerMonitor reports. Without a system bus, or either service,

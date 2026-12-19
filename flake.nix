@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 {
   description = "WPE-Node — a lightweight drop-in replacement for Electron on Linux";
 
@@ -71,7 +75,7 @@
 
               meta = {
                 description = "A lightweight drop-in replacement for Electron on Linux";
-                license = pkgs.lib.licenses.mit;
+                license = pkgs.lib.licenses.mpl20;
                 mainProgram = "wpe-node";
                 platforms = [ "x86_64-linux" "aarch64-linux" "armv7l-linux" ];
               };

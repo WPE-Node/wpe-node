@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Electron's session and protocol modules: fetches from the main process that honour the certificates an app trusts,
 // and URL schemes of the app's own, such as one serving covers, answered for the page through the window host.
 

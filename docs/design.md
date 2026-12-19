@@ -198,9 +198,17 @@ for the app until it ends. `WPE_NODE_STANDALONE=1` skips the hand-off and runs t
 
 ## Licensing
 
-WPE-Node's own code is MIT. WebKit keeps its LGPL-2.1 and BSD licenses; WPE-Node links the system's WebKit dynamically,
-which those licenses allow from code under any license. A package that ships WebKit itself (the Nix WPE WebKit package,
-an armv7 build) carries WebKit's licenses and its source, as Linux distributions do.
+WPE-Node's own code is under the Mozilla Public License 2.0, and each source file says so at its top. It was MIT until
+2026-12-19, and what was published before then stays MIT. The MPL was chosen because WPE-Node is a runtime for other
+people's apps: a change to WPE-Node itself has to stay open, as WebKit's LGPL asks one layer down, while an app that
+runs on it keeps whatever license it has. The GPL was ruled out because only GPL-compatible apps could then be shipped
+with WPE-Node, and MIT because it lets a changed WPE-Node be closed. No file carries the MPL's "Incompatible With
+Secondary Licenses" notice, so GPL apps and desktops can combine with it.
+
+WebKit keeps its LGPL-2.1 and BSD licenses; WPE-Node links the system's WebKit dynamically, which those licenses allow
+from code under any license. The patches in `nix/patches/` change WebKit and are under its licenses. A package that
+ships WebKit itself (the Nix WPE WebKit package, an armv7 build) carries WebKit's licenses and its source, as Linux
+distributions do.
 
 ## Roadmap
 

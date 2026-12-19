@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # GStreamer for WPE WebKit's media, kept lean: the core, gst-plugins-base and gst-plugins-good (playback, demuxers,
 # audio and video output), and gst-libav for codecs. WebKit links gst-plugins-bad's mpegts library for video, so that
 # package is built with its libraries only and every plugin feature off: its full build carries libcamera, AJA, RIST

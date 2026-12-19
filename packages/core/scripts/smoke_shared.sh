@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Runs two apps in one real WPE host on WPE's headless display and a private D-Bus, and prints whether they stayed
 # apart.
 set -euo pipefail

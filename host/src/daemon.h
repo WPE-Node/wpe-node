@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // What the daemon's parts share: connections, app sessions and windows, and the helpers that build protocol messages.
 //
 // Ownership: a connection owns its sessions; a session owns its network session, its windows and whatever its app has

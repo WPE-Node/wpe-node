@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Runs two apps in one real window host and reports whether their windows, answers and website data stay apart.
 // Run by scripts/smoke_shared.sh, from the built package.
 import { existsSync } from "node:fs";

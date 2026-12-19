@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The platform driver for ordinary Linux desktops, which the core uses for every part a desktop's own driver leaves out.
 // The host daemon does what needs the desktop's services, on the session and system buses: dialogs through the XDG
 // desktop portal, notifications, tray items as StatusNotifierItems, power and idle from logind and UPower. Starting at

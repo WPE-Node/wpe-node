@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // BrowserWindow, its webContents and ipcMain, each window drawn by the WPE host and mirrored here so Electron's synchronous getters answer at once.
 
 import { EventEmitter } from "node:events";

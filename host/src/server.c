@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The socket, its connections, the standard input and output of a host started for one app, each connection's app
 // sessions, and the dispatch of every line an app sends.
 
