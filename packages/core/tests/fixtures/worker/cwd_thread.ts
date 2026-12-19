@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Runs in a worker as a hand-off's app would: takes the folder it was launched from, then reports what it sees.
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";

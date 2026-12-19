@@ -1,3 +1,7 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # WPE WebKit, the GTK-free port of WebKit, built lean for WPE-Node's host daemon: the daemon is C on the WPE Platform API,
 # so there is no GObject introspection, and pages get no speech, spellcheck, accessibility bridge or sandbox. Media
 # (<video>, <audio>, Media Source Extensions, Web Audio) plays through a lean GStreamer (gstreamer.nix); camera and

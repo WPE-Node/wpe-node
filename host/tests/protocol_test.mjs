@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Drives a real wpe-node-host over its socket, with WPE's headless backend, the way an app's main process will:
 // attach, open a window, load a page, run JavaScript, keep two apps' storage apart, close, detach.
 // Usage: node protocol_test.mjs path/to/wpe-node-host

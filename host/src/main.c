@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // wpe-node-host: one WPE WebKit UI process for every running app.
 //
 // Apps' main processes connect over a Unix socket and speak the shared-host protocol of packages/core

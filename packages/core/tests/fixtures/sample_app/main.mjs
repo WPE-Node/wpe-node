@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // A small Electron app the smoke test runs: it answers the page's calls and reports what the page saw.
 import { app, BrowserWindow, ipcMain } from "electron";
 import { join } from "node:path";

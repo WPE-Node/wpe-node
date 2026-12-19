@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Apps' tray items, as StatusNotifierItems with a com.canonical.dbusmenu context menu, the way KDE, waybar, GNOME's
 // AppIndicator extension and most panels show them. An app sets an item with `set_tray` (the whole spec: icon, tooltip,
 // title and menu, a plain tree) and removes it with `remove_tray`; clicks come back as `tray_event`s. Each item is an

@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The host module a desktop loads with --module (include/wpe-node-host/module.h): it gives windows with `shell`
 // settings their toplevels and answers apps' shell requests. Without one, such windows are ordinary windows and shell
 // requests are refused.

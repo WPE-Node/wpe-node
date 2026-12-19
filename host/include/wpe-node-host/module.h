@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // A wpe-node-host module: code a desktop loads into the shared daemon (`wpe-node-host --module <path>`) to give its own
 // windows roles WPE-Node does not know, such as a desktop shell's panels, docks and lock screens.
 //

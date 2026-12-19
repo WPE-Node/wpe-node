@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Electron parts with no counterpart in WPE: menus, global shortcuts and the like keep their shape and do nothing. The
 // tray is the desktop's to show, through its platform driver (driver.ts) or the one for ordinary desktops (desktop.ts).
 

@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The platform driver: what the electron module asks of the desktop it runs on, beyond windows and pages (which the
 // host daemon draws). A desktop installs one with `use_driver` before the app starts; each group it leaves out is
 // answered by the core's driver for ordinary desktops (desktop.ts).

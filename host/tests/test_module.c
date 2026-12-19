@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // A host module for the protocol test. A window whose shell settings say `{ "kind": "test" }` gets a toplevel from
 // here; `{ "in_place": true }` in later settings is taken in place. A shell request is answered with what the module
 // saw, and `{ "emit": value }` sends value back to the app as a shell event.

@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // The value of a script made of several statements, as Electron's executeJavaScript gives it: the last statement's,
 // awaited when it is a promise. The host awaits a lone expression itself; a script runs as a script there, whose value
 // WebKit cannot hand back when it is a promise, so its last expression is kept on the page and awaited in a second step.

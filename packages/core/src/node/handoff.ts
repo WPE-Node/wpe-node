@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Handing an app to a platform's app runner: when a platform that runs apps its own way listens on launch.sock (a desktop
 // running trusted apps as workers, say), `wpe-node <app>` asks it to run the app instead of running it here, and then
 // stands for the app until it ends, so whatever started the launcher (a desktop file, autostart, a terminal) still sees

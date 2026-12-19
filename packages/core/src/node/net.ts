@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // net: Electron's network requests from the main process, made with Node's own. fetch takes file: URLs and the app's
 // own schemes (protocol.handle) as well as the web's, as Electron's does.
 

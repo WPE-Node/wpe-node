@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // A desktop notification service for the protocol test, on the session bus it is started on. It answers Notify and
 // CloseNotification as org.freedesktop.Notifications does, and the test drives it through org.wpe_node.FakeNotifications:
 // Last() gives the last notification's actions and hints as text, Invoke(id, key) sends ActionInvoked as a click would.

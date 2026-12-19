@@ -1,3 +1,7 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
 // Requests an app makes of the desktop through the host, each answered with one response: running JavaScript, file
 // dialogs (the desktop portal's), message boxes (a small page of the host's own, since WPE has no dialog widgets),
 // opening URLs and files, the trash, notifications and the clipboard.

@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
 # Deletes what the release cache TAG holds for builds that are gone: every narinfo whose store path is no output of
 # the build closure of the given installables, and every archive no remaining narinfo names. A GitHub release holds at
 # most 1000 files and each cached path takes two, so without this a cache fills up after a few nixpkgs updates.
