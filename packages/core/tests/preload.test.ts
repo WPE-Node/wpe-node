@@ -38,6 +38,14 @@ describe("preload bundling", () => {
     expect(from_cache).toBe(from_bundler);
   });
 
+  it("finishes every bundle asked for at once, as an app opening several windows does on its first run", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "wpe-node-at-once-"));
+
+    const sources = await Promise.all(Array.from({ length: 5 }, () => cached_preload(sample_preload, join(folder, "cache"))));
+
+    for (const source of sources) expect(source).toContain("exposeInMainWorld");
+  });
+
   it("finds the preloads in electron-vite's out/preload", async () => {
     const folder = await mkdtemp(join(tmpdir(), "wpe-node-find-"));
     await mkdir(join(folder, "out", "preload"), { recursive: true });
