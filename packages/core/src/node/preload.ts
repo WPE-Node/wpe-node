@@ -35,9 +35,13 @@ function with_own_node_on_path<Result>(start: () => Result): Result {
   }
 }
 
+// The bundles being made now, which share the bundler's one helper process.
+let bundling = 0;
+
 export async function bundle_preload(preload_path: string): Promise<string> {
   const esbuild = await import("esbuild-wasm");
-  // The bundler's helper process holds hundreds of megabytes, which a phone needs back, whether or not the bundle was made.
+  // The bundler's helper process holds hundreds of megabytes, which a phone needs back, whether or not the bundle was made; stopping it ends every bundle under way, so only the last one does.
+  bundling += 1;
   const result = await with_own_node_on_path(() => esbuild.build({
     entryPoints: [preload_path],
     bundle: true,
@@ -55,7 +59,10 @@ export async function bundle_preload(preload_path: string): Promise<string> {
         },
       },
     ],
-  })).finally(() => esbuild.stop());
+  })).finally(() => {
+    bundling -= 1;
+    return bundling === 0 ? esbuild.stop() : undefined;
+  });
   return result.outputFiles[0]?.text ?? "";
 }
 
