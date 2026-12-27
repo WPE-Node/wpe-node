@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 project('wpe-node-host', 'c',
-  version: '0.1.0',
+  version: '0.2.0',
   license: 'MPL-2.0',
   meson_version: '>= 1.3',
   default_options: ['c_std=gnu17', 'warning_level=3', 'werror=true'])

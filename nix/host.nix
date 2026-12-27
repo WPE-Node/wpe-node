@@ -33,7 +33,7 @@ in
 
 stdenv.mkDerivation {
   pname = "wpe-node-host" + lib.optionalString sanitize "-sanitized";
-  version = "0.1.0";
+  version = "0.2.0";
   src = ../host;
   # dev: the host module SDK, the header and pkg-config file a desktop builds its module against (`.#host.dev`).
   outputs = [ "out" "dev" ];
