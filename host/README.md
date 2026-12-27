@@ -29,11 +29,12 @@ protocol (no `attach`, messages unwrapped) and ends when the app hangs up or qui
 | `execute_javascript` | Awaits a promise, runs statements; the value comes back as JSON, `undefined` as no result       |
 | The desktop          | Screens; the desktop's dark setting (settings portal) and each app's theme; clipboard text      |
 | Requests             | Open URLs and files, show in folder, trash, notify, file dialogs (portal), message boxes        |
+| Docks                | The count on an app's icon, as `com.canonical.Unity.LauncherEntry` updates                      |
 | Files                | A page's file input asks the app; downloads go to the app, which places or cancels them         |
 
 The files: `server.c` (sockets, connections, sessions, dispatch), `window.c` (windows, the page, navigation,
-JavaScript), `requests.c`, `schemes.c`, `files.c` (file inputs, downloads), `desktop.c` (screens, theme) and
-`protocol.c` (building and reading messages).
+JavaScript), `requests.c`, `schemes.c`, `files.c` (file inputs, downloads), `badge.c` (the count on an app's icon),
+`desktop.c` (screens, theme) and `protocol.c` (building and reading messages).
 
 ## Safety
 

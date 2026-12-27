@@ -113,6 +113,10 @@ the host daemon, which already speaks D-Bus with GIO, so Node needs no D-Bus lib
   the silent hint; its clicks, buttons and closing come back as `notification_event`s;
 - tray items as StatusNotifierItems with a `com.canonical.dbusmenu` menu, each on a bus connection of its own so a
   panel drops it as soon as it goes (`host/src/tray.c`); the icon is passed as a folder and name, so nothing decodes it;
+- the count on the app's icon (`app.setBadgeCount`) as `com.canonical.Unity.LauncherEntry.Update` signals naming the
+  app's desktop file, which KDE's task manager and Dash to Dock read (`host/src/badge.c`). Docks drop a count
+  when its sender goes and may keep one app per sender, so each app has a bus connection of its own for as long as its
+  session lasts. They never ask for the count, so it is sent again when a dock takes the name `com.canonical.Unity`;
 - power and idle from logind (sleep, shutdown, the session's lock and idle hints) and UPower (battery), sent to every
   app as `power_state` and `power_event` (`host/src/power.c`);
 - starting at login as an XDG autostart entry (`$XDG_CONFIG_HOME/autostart/<app>.desktop`), written by the core.
@@ -145,14 +149,16 @@ is optional: one the driver leaves out is answered by the core's driver for ordi
 | shell         | `open_external`, `open_path`, `show_item_in_folder`, `trash_item`           | `shell`                                  | The daemon                     |
 | notifications | `show(spec, events)`, `close(id)`; events: shown, clicked, action, closed   | `Notification`                           | The daemon's notification call |
 | tray          | `create(spec, events)`, `update(spec)`, `destroy(id)`; menus as plain trees | `Tray`, its context `Menu`               | StatusNotifierItem             |
+| badge         | `set({ count, desktop_file })`, synchronous; 0 takes the count off          | `app.setBadgeCount`                      | LauncherEntry signals          |
 | login_items   | `get`, `set`, synchronous as in Electron                                    | `app.get/setLoginItemSettings`           | XDG autostart entry            |
 | idle          | `idle_time`, `locked`, synchronous                                          | `powerMonitor.getSystemIdleTime/State`   | logind's idle and lock hints   |
 | power         | `on_battery`, `subscribe(listener)`                                         | `powerMonitor` events, `onBatteryPower`  | logind and UPower              |
 
 The driver is per process: an app run as a worker thread gets its own core, and its platform installs a driver there
 that forwards to wherever the desktop answers. Screens, the clipboard and the theme stay with the host daemon, which
-already knows them from the display. Window roles belong to the host module a desktop loads into the daemon. Launches
-reach the app runner through `launch.sock`.
+already knows them from the display. A desktop that answers `badge` takes an app's count off when the app ends, also
+when it crashes, since the core sends no last call. Window roles belong to the host module a desktop loads into the
+daemon. Launches reach the app runner through `launch.sock`.
 
 There are two layers of "platform": pixels and input belong to the daemon's WPEPlatform display (the built-in Wayland,
 DRM or headless backend, or one a platform supplies); everything above belongs to the platform driver.

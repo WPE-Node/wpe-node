@@ -127,7 +127,9 @@ export type HostRequest =
   | { kind: "shell"; request: { [key: string]: Json } }
   // Shows or changes a tray item; answers where it is on the session bus, { service, path }.
   | { kind: "set_tray"; tray: TrayItem }
-  | { kind: "remove_tray"; id: number };
+  | { kind: "remove_tray"; id: number }
+  // The count on the app's icon, in docks that know the app by its desktop file (such as notes.desktop); 0 takes it off.
+  | { kind: "set_badge"; desktop_file: string; count: number };
 
 export type MainMessage =
   | { type: "create_window"; window_id: number; settings: WindowSettings }

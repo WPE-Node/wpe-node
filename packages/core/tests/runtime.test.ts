@@ -3,10 +3,13 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import { EventEmitter } from "node:events";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { HostLink, ReadyInfo } from "../src/node/host_link.ts";
-import { app_info, has_host, host, process_control, standalone_backend, use_backend, type AppInfo, type Backend } from "../src/node/runtime.ts";
+import { app_info, has_host, host, process_control, read_app_info, standalone_backend, use_backend, type AppInfo, type Backend } from "../src/node/runtime.ts";
 import type { MainMessage } from "../src/shared/protocol.ts";
 
 // A host link that answers nothing and records what it was sent, standing in for whatever host a backend provides.
@@ -48,5 +51,29 @@ describe("backend", () => {
 
   it("refuses a new backend once the window host has started", () => {
     expect(() => use_backend(standalone_backend)).toThrow("before the window host starts");
+  });
+});
+
+describe("the app's desktop file", () => {
+  const folder = mkdtempSync(join(tmpdir(), "wpe-node-identity-"));
+  const desktop_file_of = (manifest: object): string | null => {
+    writeFileSync(join(folder, "package.json"), JSON.stringify(manifest));
+    return read_app_info(folder).desktop_file;
+  };
+
+  it("is the one its package.json names, or else a slug of the app's name, as in Electron", () => {
+    expect(desktop_file_of({ name: "notes", desktopName: "org.example.Notes.desktop" })).toBe("org.example.Notes.desktop");
+    expect(desktop_file_of({ name: "notes", desktopName: "org.example.Notes" })).toBe("org.example.Notes.desktop");
+    expect(desktop_file_of({ name: "notes", productName: "My Notes" })).toBe("my-notes.desktop");
+    expect(desktop_file_of({ name: "@example/notes" })).toBe("example-notes.desktop");
+    expect(desktop_file_of({ name: "notes", productName: "Café Notes (2)", desktopName: "" })).toBe("cafe-notes-2.desktop");
+    expect(desktop_file_of({ name: "notes" })).toBe("notes.desktop");
+  });
+
+  it("is none for an app without a name, or with one that gives no file name", () => {
+    expect(desktop_file_of({})).toBeNull();
+    expect(desktop_file_of({ name: "日本" })).toBeNull();
+    expect(desktop_file_of({ name: "notes", desktopName: "org/notes" })).toBeNull();
+    expect(read_app_info(join(folder, "missing")).desktop_file).toBeNull();
   });
 });

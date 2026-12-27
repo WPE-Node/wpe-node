@@ -341,11 +341,8 @@ static gboolean ensure_bus(void) {
     if (bus)
         return TRUE;
     g_autoptr(GError) error = NULL;
-    if (!g_getenv("DBUS_SESSION_BUS_ADDRESS")) {
-        g_autofree char *socket = g_build_filename(g_get_user_runtime_dir(), "bus", NULL);
-        if (!g_file_test(socket, G_FILE_TEST_EXISTS))
-            return FALSE;
-    }
+    if (!has_session_bus())
+        return FALSE;
     bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error);
     if (!bus) {
         g_debug("No session bus for tray items: %s", error->message);
@@ -405,11 +402,7 @@ JsonNode *set_tray(Session *session, JsonObject *spec, GError **error) {
     tray->revision++;
 
     if (is_new) {
-        g_autofree char *address = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, NULL, error);
-        tray->connection = address ? g_dbus_connection_new_for_address_sync(address, G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
-                                                                                         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
-                                                                            NULL, NULL, error)
-                                   : NULL;
+        tray->connection = new_bus_connection(error);
         if (tray->connection)
             tray->item_registration = g_dbus_connection_register_object(tray->connection, tray->path, item_info->interfaces[0], &item_vtable, tray, NULL, error);
         if (tray->item_registration)

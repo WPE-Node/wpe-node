@@ -53,8 +53,8 @@ function start_host() {
 }
 
 // A connection that collects the host's lines and waits for one that matches.
-function connect() {
-  const socket = createConnection(socket_path);
+function connect(path = socket_path) {
+  const socket = createConnection(path);
   const seen = [];
   const waiting = [];
   createInterface({ input: socket }).on("line", (line) => {
@@ -368,6 +368,14 @@ try {
     assert.match(refused.message.error, /make_coffee/);
   });
 
+  await check("a count on the app's icon is refused plainly without a session bus", async () => {
+    for (const count of [2, 0]) {
+      const id = ++request_id;
+      connection.send({ app: "notes", message: { type: "request", request_id: id, request: { kind: "set_badge", desktop_file: "notes.desktop", count } } });
+      assert.match((await connection.expect(response("notes", id), "refusal")).message.error, /There is no session bus/);
+    }
+  });
+
   await check("an app id that is not a plain name is refused", async () => {
     connection.send({ attach: { app: "../escape", name: "Escape" } });
     connection.send({ attach: { app: "late", name: "Late" } });
@@ -501,23 +509,33 @@ await check("a host started with --once answers its first request after its inpu
   assert.deepEqual({ request_id: response.request_id, ok: response.ok, result: response.result }, { request_id: 7, ok: true, result: 42 });
 });
 
-// The desktop's services on a private session bus: a tray item read back and clicked the way a panel does, with gdbus, and
-// notifications through a fake notification service (tests/fake_notifications.c).
 const has_tool = (name) => spawnSync("sh", ["-c", `command -v ${name}`]).status === 0;
-if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a StatusNotifierItem with a dbusmenu menu, and notifications carry buttons; their clicks reach the app", async () => {
-  const bus_socket = join(root, "bus");
+
+// A session bus of the test's own, listening on a socket with this name.
+async function start_bus(name) {
+  const bus_socket = join(root, name);
   // dbus's own session configuration, since a build sandbox has no /etc/dbus-1.
   const dbus_daemon = realpathSync(spawnSync("sh", ["-c", "command -v dbus-daemon"], { encoding: "utf8" }).stdout.trim());
   const config = join(dirname(dirname(dbus_daemon)), "share", "dbus-1", "session.conf");
-  let notifications = null;
   const bus = spawn("dbus-daemon", [`--config-file=${config}`, "--nofork", "--nopidfile", `--address=unix:path=${bus_socket}`], { stdio: ["ignore", "ignore", "inherit"] });
+  for (let tries = 0; !existsSync(bus_socket) && tries < 100; tries++) await new Promise((done) => setTimeout(done, 50));
+  assert.ok(existsSync(bus_socket), "the private session bus did not start");
+  const address = `unix:path=${bus_socket}`;
+  const gdbus = (...args) => spawnSync("gdbus", ["call", "--address", address, ...args], { encoding: "utf8" }).stdout.trim();
+  const ask_bus = (method, ...args) => gdbus("--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", `org.freedesktop.DBus.${method}`, ...args);
+  return { address, bus, gdbus, ask_bus };
+}
+
+// The desktop's services on a private session bus: a tray item read back and clicked the way a panel does, with gdbus, and
+// notifications through a fake notification service (tests/fake_notifications.c).
+if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a StatusNotifierItem with a dbusmenu menu, and notifications carry buttons; their clicks reach the app", async () => {
+  const { address, bus, gdbus, ask_bus } = await start_bus("bus");
+  let notifications = null;
   const own = spawn(host_binary, ["--stdio"], {
-    env: { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus_socket}`, WPE_NODE_APP_ID: "tray", WPE_NODE_APP_NAME: "Tray" },
+    env: { ...environment, DBUS_SESSION_BUS_ADDRESS: address, WPE_NODE_APP_ID: "tray", WPE_NODE_APP_NAME: "Tray" },
     stdio: ["pipe", "pipe", "inherit"],
   });
   try {
-    for (let tries = 0; !existsSync(bus_socket) && tries < 100; tries++) await new Promise((done) => setTimeout(done, 50));
-    assert.ok(existsSync(bus_socket), "the private session bus did not start");
     const messages = [];
     const waiting = [];
     createInterface({ input: own.stdout }).on("line", (line) => {
@@ -542,7 +560,6 @@ if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a 
       });
     };
     const send = (message) => own.stdin.write(`${JSON.stringify(message)}\n`);
-    const gdbus = (...args) => spawnSync("gdbus", ["call", "--address", `unix:path=${bus_socket}`, ...args], { encoding: "utf8" }).stdout.trim();
 
     const ready = await expect((message) => message.type === "ready", "ready");
     assert.deepEqual(Object.keys(ready.power).sort(), ["idle", "idle_since_us", "locked", "on_battery"]);
@@ -571,13 +588,11 @@ if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a 
     send({ type: "request", request_id: 2, request: { kind: "remove_tray", id: 9 } });
     await expect((message) => message.type === "response" && message.request_id === 2, "remove_tray");
     // The item's own connection is gone, which is how panels know to drop it.
-    const owner = spawnSync("gdbus", ["call", "--address", `unix:path=${bus_socket}`, "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus",
-      "--method", "org.freedesktop.DBus.NameHasOwner", service], { encoding: "utf8" }).stdout.trim();
-    assert.equal(owner, "(false,)");
+    assert.equal(ask_bus("NameHasOwner", service), "(false,)");
 
     const fake = process.env.WPE_NODE_FAKE_NOTIFICATIONS;
     if (!fake) return;
-    notifications = spawn(fake, [], { env: { ...environment, DBUS_SESSION_BUS_ADDRESS: `unix:path=${bus_socket}` }, stdio: ["ignore", "pipe", "inherit"] });
+    notifications = spawn(fake, [], { env: { ...environment, DBUS_SESSION_BUS_ADDRESS: address }, stdio: ["ignore", "pipe", "inherit"] });
     await new Promise((resolve, reject) => {
       createInterface({ input: notifications.stdout }).once("line", resolve);
       notifications.once("error", reject);
@@ -603,6 +618,93 @@ if (has_tool("dbus-daemon") && has_tool("gdbus")) await check("a tray item is a 
   } finally {
     notifications?.kill("SIGKILL");
     own.kill("SIGKILL");
+    bus.kill("SIGKILL");
+  }
+});
+
+// The counts on two apps' icons in one daemon, heard on a private session bus the way a dock hears them.
+if (has_tool("dbus-daemon") && has_tool("gdbus") && has_tool("dbus-monitor")) await check("each app's count reaches the docks by its desktop file, from a connection that lasts as long as the app", async () => {
+  const { address, bus, ask_bus } = await start_bus("dock-bus");
+  const dock_socket = join(root, "dock-runtime", "wpe.sock");
+  const daemon = spawn(host_binary, ["--socket", dock_socket], { env: { ...environment, DBUS_SESSION_BUS_ADDRESS: address }, stdio: ["ignore", "pipe", "inherit"] });
+  const monitor = spawn("dbus-monitor", ["--address", address, "interface='com.canonical.Unity.LauncherEntry'"], { stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    let heard = "";
+    monitor.stdout.on("data", (chunk) => (heard += chunk));
+    const update = /sender=(\S+) .*interface=com\.canonical\.Unity\.LauncherEntry; member=Update\s+string "([^"]*)"\s+array \[\s+dict entry\(\s+string "count"\s+variant\s+int64 (\d+)\s+\)\s+dict entry\(\s+string "count-visible"\s+variant\s+boolean (\w+)/g;
+    const updates = () => [...heard.matchAll(update)].map(([, sender, uri, count, visible]) => ({ sender, uri, count: Number(count), visible: visible === "true" }));
+    const wait_until = async (is_true, what) => {
+      for (let tries = 0; !is_true() && tries < 200; tries++) await new Promise((done) => setTimeout(done, 50));
+      assert.ok(is_true(), `timed out waiting for ${what}; heard ${heard}`);
+    };
+    // The next updates, by what a dock shows of them.
+    let read = 0;
+    const next = async (length) => {
+      await wait_until(() => updates().length >= read + length, `${length} updates`);
+      const found = updates().slice(read);
+      read += found.length;
+      return found.map(({ uri, count, visible }) => [uri, count, visible]);
+    };
+    // The monitor says NameAcquired or similar once it hears the bus.
+    await wait_until(() => heard.length > 0, "dbus-monitor");
+    await new Promise((resolve, reject) => {
+      createInterface({ input: daemon.stdout }).once("line", resolve);
+      daemon.once("exit", (code) => reject(new Error(`host exited with ${code} before listening`)));
+    });
+
+    const connection = connect(dock_socket);
+    await connection.opened;
+    for (const app of ["mail", "tasks"]) connection.send({ attach: { app, name: app } });
+    const set = async (app, count, desktop_file = `${app}.desktop`) => {
+      const id = ++request_id;
+      connection.send({ app, message: { type: "request", request_id: id, request: { kind: "set_badge", desktop_file, count } } });
+      return (await connection.expect(response(app, id), `set_badge ${id}`)).message;
+    };
+
+    // No count to take off sends nothing, and the same count is sent once.
+    assert.equal((await set("mail", 0)).ok, true);
+    assert.equal((await set("mail", 3)).ok, true);
+    assert.equal((await set("mail", 3)).ok, true);
+    await set("mail", 0);
+    await set("mail", 4);
+    await set("tasks", 7);
+    assert.deepEqual(await next(4), [
+      ["application://mail.desktop", 3, true],
+      ["application://mail.desktop", 0, false],
+      ["application://mail.desktop", 4, true],
+      ["application://tasks.desktop", 7, true],
+    ]);
+    const [mail, , mail_again, tasks] = updates().map(({ sender }) => sender);
+    assert.equal(mail_again, mail);
+    assert.notEqual(tasks, mail);
+
+    // A dock that starts now is told both counts.
+    assert.equal(ask_bus("RequestName", "com.canonical.Unity", "0"), "(uint32 1,)");
+    assert.deepEqual((await next(2)).sort(), [
+      ["application://mail.desktop", 4, true],
+      ["application://tasks.desktop", 7, true],
+    ]);
+
+    // Another desktop file moves the count to that file's icon.
+    await set("mail", 4, "org.example.Mail.desktop");
+    assert.deepEqual(await next(2), [
+      ["application://mail.desktop", 0, false],
+      ["application://org.example.Mail.desktop", 4, true],
+    ]);
+
+    // An app that ends takes its own count along, and leaves the other's.
+    connection.send({ detach: "mail" });
+    assert.deepEqual(await next(1), [["application://org.example.Mail.desktop", 0, false]]);
+    await wait_until(() => ask_bus("NameHasOwner", mail) === "(false,)", "the ended app's connection to close");
+    assert.equal(ask_bus("NameHasOwner", tasks), "(true,)");
+
+    assert.match((await set("tasks", -1)).error, /a count from 0 up/);
+    connection.send({ app: "tasks", message: { type: "quit" } });
+    assert.deepEqual(await next(1), [["application://tasks.desktop", 0, false]]);
+    connection.end();
+  } finally {
+    monitor.kill("SIGKILL");
+    daemon.kill("SIGKILL");
     bus.kill("SIGKILL");
   }
 });

@@ -74,6 +74,10 @@ function answer(message, send, is_attached) {
       }
       return;
     }
+    // A desktop with no session bus has no dock to show a count, here for an app named no-bus.
+    if (kind === "set_badge" && message.request.desktop_file === "no-bus.desktop") {
+      return send({ type: "response", request_id: message.request_id, ok: false, error: "There is no session bus" });
+    }
     // A notification titled "click me" is clicked there, then its second button chosen; closing one says so.
     if (kind === "notify") {
       send({ type: "response", request_id: message.request_id, ok: true, result: 7 });

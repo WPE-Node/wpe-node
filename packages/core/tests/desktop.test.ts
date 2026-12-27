@@ -86,6 +86,47 @@ describe("the driver for ordinary desktops", () => {
     expect(warnings).toEqual(["WPE-Node could not show a tray item: There is no session bus for tray items"]);
   });
 
+  it("puts the count on the app's icon through the host, by the app's desktop file", async () => {
+    expect(app.setBadgeCount(3)).toBe(true);
+    expect(app.getBadgeCount()).toBe(3);
+    app.setDesktopName("org.example.Notes");
+    expect(app.setBadgeCount(4)).toBe(true);
+    expect(app.setBadgeCount(0)).toBe(true);
+    expect(app.getBadgeCount()).toBe(0);
+    await settle();
+
+    const sent = (await host_requests()).filter((request) => request.kind === "set_badge");
+    expect(sent).toEqual([
+      { kind: "set_badge", desktop_file: "sample-app.desktop", count: 3 },
+      { kind: "set_badge", desktop_file: "org.example.Notes.desktop", count: 4 },
+      { kind: "set_badge", desktop_file: "org.example.Notes.desktop", count: 0 },
+    ]);
+  });
+
+  it("refuses a count it is not given, one that is no whole number, and one for an app with no desktop file", () => {
+    app.setDesktopName("sample-app");
+    app.setBadgeCount(2);
+
+    expect(app.setBadgeCount()).toBe(false);
+    expect(app.setBadgeCount(1.5)).toBe(false);
+    expect(app.setBadgeCount(-1)).toBe(false);
+    app.setDesktopName("");
+    expect(app.setBadgeCount(7)).toBe(false);
+    expect(app.getBadgeCount()).toBe(2);
+  });
+
+  it("answers false once the desktop has refused the count, until it takes one again", async () => {
+    app.setDesktopName("no-bus");
+    app.setBadgeCount(8);
+    await settle();
+    expect(app.setBadgeCount(9)).toBe(false);
+
+    app.setDesktopName("sample-app");
+    app.setBadgeCount(9);
+    await settle();
+    expect(app.setBadgeCount(9)).toBe(true);
+  });
+
   it("follows the desktop's power and idle state, and its power events", async () => {
     await host().ready;
     expect(powerMonitor.isOnBatteryPower()).toBe(false);

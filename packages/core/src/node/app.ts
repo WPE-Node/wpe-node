@@ -13,7 +13,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { part } from "./desktop.ts";
-import { app_info, has_host, host, host_state, process_control, runtime_events, stop_host } from "./runtime.ts";
+import { on_driver_change } from "./driver.ts";
+import { app_info, desktop_file_name, has_host, host, host_state, process_control, runtime_events, stop_host } from "./runtime.ts";
 import { BrowserWindow, preventable } from "./windows.ts";
 
 // ============================================================================
@@ -260,6 +261,15 @@ export class App extends EventEmitter {
   accessibilitySupportEnabled = false;
   userAgentFallback = "Mozilla/5.0 (X11; Linux) AppleWebKit/605.1.15 (KHTML, like Gecko) WPE-Node";
   #name = app_info.name;
+  #desktop_file = app_info.desktop_file;
+  // What shows the count: the desktop driver's part for it.
+  #badge = part("badge");
+  #badge_count = 0;
+
+  constructor() {
+    super();
+    on_driver_change(() => this.#move_badge());
+  }
 
   get name(): string {
     return this.#name;
@@ -402,12 +412,42 @@ export class App extends EventEmitter {
     return { openAtLogin: settings.open_at_login, args: settings.args };
   }
 
-  setBadgeCount(): boolean {
-    return false;
+  // The desktop file the app is installed with, which docks know its icon by; the .desktop ending may be left out.
+  setDesktopName(name: string): void {
+    this.#desktop_file = desktop_file_name(name);
+  }
+
+  // Shows a count on the app's icon, and none for 0. As in Electron on Linux, a call without a count changes nothing.
+  setBadgeCount(count?: number): boolean {
+    if (count === undefined || !Number.isSafeInteger(count) || count < 0) return false;
+    if (!this.#badge.set({ count, desktop_file: this.#desktop_file })) return false;
+    this.#badge_count = count;
+    return true;
   }
 
   getBadgeCount(): number {
-    return 0;
+    return this.#badge_count;
+  }
+
+  get badgeCount(): number {
+    return this.getBadgeCount();
+  }
+
+  set badgeCount(count: number) {
+    this.setBadgeCount(count);
+  }
+
+  // A driver installed while a count shows takes it over from the one before.
+  #move_badge(): void {
+    const previous = this.#badge;
+    this.#badge = part("badge");
+    if (this.#badge === previous || this.#badge_count === 0) return;
+    try {
+      previous.set({ count: 0, desktop_file: this.#desktop_file });
+    } catch {
+      // A driver that is gone may fail to take its count off; the new one still gets it.
+    }
+    if (!this.setBadgeCount(this.#badge_count)) this.#badge_count = 0;
   }
 
   enableSandbox(): void {}

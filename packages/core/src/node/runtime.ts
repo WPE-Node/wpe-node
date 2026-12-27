@@ -13,7 +13,7 @@ import { daemon_socket_path, host_environment, join_daemon_or_spawn, rendering_m
 
 // The desktop's platform driver, which a desktop installs before its apps start (driver.ts).
 export { use_driver } from "./driver.ts";
-export type { DriverWindow, LoginItemSettings, MenuItemSpec, NotificationEvents, NotificationSpec, PlatformDriver, PowerEvent, TrayEvents, TraySpec } from "./driver.ts";
+export type { BadgeSpec, DriverWindow, LoginItemSettings, MenuItemSpec, NotificationEvents, NotificationSpec, PlatformDriver, PowerEvent, TrayEvents, TraySpec } from "./driver.ts";
 
 // ============================================================================
 // App identity
@@ -23,14 +23,29 @@ export interface AppInfo {
   app_path: string;
   name: string;
   version: string;
+  // The name of the app's desktop file, such as notes.desktop; null for an app with no name to find one by.
+  desktop_file: string | null;
+}
+
+// A desktop file's name with its .desktop ending, which may be left out; null for a name no file can have.
+export function desktop_file_name(name: string | undefined): string | null {
+  if (typeof name !== "string" || !/^[^/\p{Cc}]+$/u.test(name) || name === ".desktop") return null;
+  return name.endsWith(".desktop") ? name : `${name}.desktop`;
+}
+
+// The desktop file Electron takes an app to have when its package.json names none: "My App" has my-app.desktop.
+function default_desktop_file(name: string): string | null {
+  const slug = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return desktop_file_name(slug);
 }
 
 export function read_app_info(app_path: string): AppInfo {
   try {
-    const manifest = JSON.parse(readFileSync(join(app_path, "package.json"), "utf8")) as { name?: string; productName?: string; version?: string };
-    return { app_path, name: manifest.productName ?? manifest.name ?? "wpe-node-app", version: manifest.version ?? "0.0.0" };
+    const manifest = JSON.parse(readFileSync(join(app_path, "package.json"), "utf8")) as { name?: string; productName?: string; desktopName?: string; version?: string };
+    const name = manifest.productName ?? manifest.name;
+    return { app_path, name: name ?? "wpe-node-app", version: manifest.version ?? "0.0.0", desktop_file: manifest.desktopName ? desktop_file_name(manifest.desktopName) : default_desktop_file(name ?? "") };
   } catch {
-    return { app_path, name: "wpe-node-app", version: "0.0.0" };
+    return { app_path, name: "wpe-node-app", version: "0.0.0", desktop_file: null };
   }
 }
 

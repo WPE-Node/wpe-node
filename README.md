@@ -63,7 +63,7 @@ Measured on a PinePhone with the earlier WebKitGTK host, frames per second:
 
 | Electron API             | State                                                                                                                                 |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `app`                    | Paths, lifecycle, events, single instance lock, relaunch, locale                                                                      |
+| `app`                    | Paths, lifecycle, events, single instance lock, relaunch, locale, `setBadgeCount` on docks that read the LauncherEntry signal         |
 | `BrowserWindow`          | Windows, showing, state, size, title, background, transparency, shape, click-through, events; position is the compositor's            |
 | `webContents`            | Loading, `send`, `executeJavaScript`, window open handler, navigation events, `downloadURL`; file inputs open the app's open dialog   |
 | `ipcMain`, `ipcRenderer` | `handle`, `invoke`, `send`, `on`; no `sendSync`                                                                                       |
@@ -167,11 +167,12 @@ device's own GL driver, so a device whose driver Mesa lacks needs that driver to
 
 ## Platform driver
 
-What an app asks of the desktop beyond its windows (dialogs, the shell, notifications, the tray, starting at login, idle
-time and power events) goes to the desktop's **platform driver**. On an ordinary Linux desktop the core's own driver
-answers: portals, the notification service, a StatusNotifierItem for `Tray`, logind and UPower for `powerMonitor`, and an
-XDG autostart entry for `app.setLoginItemSettings`. A desktop shell that answers some of these itself installs a driver
-with just those parts before its apps start:
+What an app asks of the desktop beyond its windows (dialogs, the shell, notifications, the tray, the count on its icon,
+starting at login, idle time and power events) goes to the desktop's **platform driver**. On an ordinary Linux desktop
+the core's own driver answers: portals, the notification service, a StatusNotifierItem for `Tray`, LauncherEntry signals
+for `app.setBadgeCount`, logind and UPower for `powerMonitor`, and an XDG autostart entry for
+`app.setLoginItemSettings`. A desktop shell that answers some of these itself installs a driver with just those parts
+before its apps start:
 
 ```ts
 import { use_driver } from "wpe-node/runtime";
@@ -181,6 +182,10 @@ use_driver({
   tray: { create: (spec, events) => panel.add_row(spec, events), update: (spec) => panel.update_row(spec), destroy: (id) => panel.remove_row(id) },
 });
 ```
+
+`app.setBadgeCount` names the app by its desktop file: `desktopName` in its `package.json`, or `app.setDesktopName`, or
+else, as in Electron, its `productName` or `name` in lower case with hyphens (`My App` has `my-app.desktop`). Docks show
+the count only where that file is installed.
 
 Every part is optional; [docs/design.md](docs/design.md#platform-driver-api) lists them.
 

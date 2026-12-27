@@ -98,6 +98,13 @@ export interface LoginItemSettings {
   args: string[];
 }
 
+export interface BadgeSpec {
+  // 0 takes the count off.
+  count: number;
+  // The app's desktop file, such as notes.desktop; null for an app with no name to find one by.
+  desktop_file: string | null;
+}
+
 export type PowerEvent = "suspend" | "resume" | "lock-screen" | "unlock-screen" | "on-ac" | "on-battery" | "shutdown";
 
 // ============================================================================
@@ -131,6 +138,11 @@ export interface PlatformDriver {
     // The whole spec again, with what changed.
     update(spec: TraySpec): void;
     destroy(id: number): void;
+  };
+  // The count on the app's icon. A desktop takes it off itself when the app ends, however it ends.
+  badge?: {
+    // Whether the count can be shown, answered at once as in Electron; the same count may come again and again.
+    set(badge: BadgeSpec): boolean;
   };
   // Starting the app when the user logs in. Electron asks for these synchronously.
   login_items?: {

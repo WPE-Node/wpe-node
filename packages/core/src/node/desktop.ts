@@ -4,15 +4,15 @@
 
 // The platform driver for ordinary Linux desktops, which the core uses for every part a desktop's own driver leaves out.
 // The host daemon does what needs the desktop's services, on the session and system buses: dialogs through the XDG
-// desktop portal, notifications, tray items as StatusNotifierItems, power and idle from logind and UPower. Starting at
-// login is an XDG autostart entry, written here.
+// desktop portal, notifications, tray items as StatusNotifierItems, the count on the app's icon as docks take it, power
+// and idle from logind and UPower. Starting at login is an XDG autostart entry, written here.
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { HostMessage } from "../shared/protocol.ts";
-import { driver, type LoginItemSettings, type NotificationEvents, type PlatformDriver, type PowerEvent, type TrayEvents } from "./driver.ts";
+import { type BadgeSpec, driver, type LoginItemSettings, type NotificationEvents, type PlatformDriver, type PowerEvent, type TrayEvents } from "./driver.ts";
 import { app_info, has_host, host, host_request_sync, host_state, runtime_events } from "./runtime.ts";
 
 // ============================================================================
@@ -45,6 +45,26 @@ function show_tray(tray: Parameters<NonNullable<PlatformDriver["tray"]>["update"
       warned_tray = true;
       console.warn(`WPE-Node could not show a tray item: ${error instanceof Error ? error.message : String(error)}`);
     });
+}
+
+// ============================================================================
+// The count on the app's icon
+// ============================================================================
+
+let badge_refused = false;
+
+// The host answers after this has returned, so its refusal, such as for want of a session bus, is told by the next call.
+function set_badge({ count, desktop_file }: BadgeSpec): boolean {
+  if (desktop_file === null) return false;
+  // With no host there is no count to take off.
+  if (count === 0 && !has_host()) return true;
+  host()
+    .request({ kind: "set_badge", desktop_file, count })
+    .then(
+      () => (badge_refused = false),
+      () => (badge_refused = true),
+    );
+  return !badge_refused;
 }
 
 // ============================================================================
@@ -181,6 +201,8 @@ export const desktop_driver: Required<PlatformDriver> = {
       if (has_host()) void host().request({ kind: "remove_tray", id }).catch(() => undefined);
     },
   },
+
+  badge: { set: set_badge },
 
   login_items,
 

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import type { NotificationEvents, PlatformDriver, PowerEvent, TrayEvents, TraySpec } from "../src/node/runtime.ts";
+import type { BadgeSpec, NotificationEvents, PlatformDriver, PowerEvent, TrayEvents, TraySpec } from "../src/node/runtime.ts";
 
 // ============================================================================
 // Setup: the electron module with a desktop's driver installed, and the fake host for what the driver leaves out.
@@ -24,7 +24,7 @@ process.env.XDG_RUNTIME_DIR = scratch;
 process.env.XDG_CACHE_HOME = join(scratch, "cache");
 
 const electron = await import("../src/node/electron.ts");
-const { use_driver } = await import("../src/node/runtime.ts");
+const { host, use_driver } = await import("../src/node/runtime.ts");
 const { app, BrowserWindow, dialog, Menu, nativeImage, Notification, powerMonitor, shell, Tray } = electron;
 
 const calls: unknown[][] = [];
@@ -33,6 +33,7 @@ let notification_events: NotificationEvents | null = null;
 let tray_events: TrayEvents | null = null;
 const tray_specs: TraySpec[] = [];
 let power_listener: ((event: PowerEvent) => void) | null = null;
+const badges: BadgeSpec[] = [];
 let login = { open_at_login: false, args: [] as string[] };
 
 const desktop: PlatformDriver = {
@@ -65,6 +66,13 @@ const desktop: PlatformDriver = {
     },
     update: (spec) => void tray_specs.push(spec),
     destroy: (id) => record("destroy_tray", id),
+  },
+  badge: {
+    // This desktop's icons have no room for a count above 999.
+    set: (badge) => {
+      badges.push(badge);
+      return badge.count < 1000;
+    },
   },
   login_items: {
     get: () => login,
@@ -168,6 +176,53 @@ describe("a desktop's platform driver", () => {
     tray.destroy();
     expect(calls).toContainEqual(["destroy_tray", latest().id]);
     return tray_clicked;
+  });
+
+  it("puts the count on the app's icon, and says whether it could", async () => {
+    expect(app.setBadgeCount(5)).toBe(true);
+    expect(app.getBadgeCount()).toBe(5);
+    expect(app.setBadgeCount(1000)).toBe(false);
+    expect(app.getBadgeCount()).toBe(5);
+    expect(app.setBadgeCount(0)).toBe(true);
+
+    expect(app.getBadgeCount()).toBe(0);
+    expect(badges).toEqual([5, 1000, 0].map((count) => ({ count, desktop_file: "sample-app.desktop" })));
+    expect(await host_requests()).not.toContain("set_badge");
+  });
+
+  it("moves the count to a driver installed later, and off the one before", async () => {
+    app.badgeCount = 6;
+    badges.length = 0;
+    use_driver({});
+    expect(badges).toEqual([{ count: 0, desktop_file: "sample-app.desktop" }]);
+    expect(app.badgeCount).toBe(6);
+
+    badges.length = 0;
+    use_driver(desktop);
+    expect(badges).toEqual([{ count: 6, desktop_file: "sample-app.desktop" }]);
+    await host().request({ kind: "read_clipboard" });
+    expect((await host_requests()).filter((kind) => kind === "set_badge")).toHaveLength(2);
+
+    use_driver({ ...desktop, badge: { set: () => false } });
+    expect(app.badgeCount).toBe(0);
+    use_driver(desktop);
+  });
+
+  it("gives the count to a new driver although the one before fails to take it off", () => {
+    let is_gone = false;
+    const set = (): boolean => {
+      if (is_gone) throw new Error("The panel is gone");
+      return true;
+    };
+    use_driver({ ...desktop, badge: { set } });
+    app.setBadgeCount(8);
+    is_gone = true;
+    badges.length = 0;
+    use_driver(desktop);
+
+    expect(badges).toEqual([{ count: 8, desktop_file: "sample-app.desktop" }]);
+    expect(app.getBadgeCount()).toBe(8);
+    app.setBadgeCount(0);
   });
 
   it("keeps login items, idle time and power with the desktop", () => {
