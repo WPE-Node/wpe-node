@@ -47,12 +47,9 @@ static void answer(Pending *pending, JsonNode *result, const char *error) {
 static JsonNode *null_node(void) { return json_node_new(JSON_NODE_NULL); }
 
 static GDBusConnection *session_bus(GError **error) {
-    if (!g_getenv("DBUS_SESSION_BUS_ADDRESS")) {
-        g_autofree char *socket = g_build_filename(g_get_user_runtime_dir(), "bus", NULL);
-        if (!g_file_test(socket, G_FILE_TEST_EXISTS)) {
-            g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "There is no session bus");
-            return NULL;
-        }
+    if (!has_session_bus()) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "There is no session bus");
+        return NULL;
     }
     return g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, error);
 }
@@ -593,6 +590,12 @@ void handle_request(Session *session, JsonObject *message) {
     if (g_str_equal(kind, "remove_tray")) {
         remove_tray(session, int_member(request, "id", -1));
         send_response(session, request_id, null_node(), NULL);
+        return;
+    }
+    if (g_str_equal(kind, "set_badge")) {
+        g_autoptr(GError) error = NULL;
+        gboolean is_set = set_badge(session, string_member(request, "desktop_file"), int_member(request, "count", -1), &error);
+        send_response(session, request_id, is_set ? null_node() : NULL, is_set ? NULL : error->message);
         return;
     }
     if (g_str_equal(kind, "close_notification")) {

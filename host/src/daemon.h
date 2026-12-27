@@ -20,6 +20,7 @@
 typedef struct _Connection Connection;
 typedef struct _Session Session;
 typedef struct _Window Window;
+typedef struct _Badge Badge;
 
 typedef enum { THEME_SYSTEM, THEME_LIGHT, THEME_DARK } ThemeSource;
 
@@ -54,6 +55,7 @@ struct _Session {
     GHashTable *choosers;    // chooser id -> WebKitFileChooserRequest*: a page's file input awaiting choose_files
     gint64 next_download_id;
     GHashTable *downloads;   // download id -> the download, until it is done
+    Badge *badge;            // the count on the app's icon; NULL until it sets one
 };
 
 struct _Window {
@@ -185,10 +187,13 @@ void answer_scheme_request(Session *session, gint64 request_id, JsonObject *repl
 void session_drop_scheme_requests(Session *session);
 
 // ============================================================================
-// The desktop: displays and theme (desktop.c)
+// The desktop: its session bus, displays and theme (desktop.c)
 // ============================================================================
 
 void desktop_start(void);
+gboolean has_session_bus(void);
+// A session bus connection of its own, which the bus tells apart from the daemon's others; NULL with error set.
+GDBusConnection *new_bus_connection(GError **error);
 JsonNode *list_displays(void);
 gboolean desktop_system_dark(void);
 void set_session_theme(Session *session, ThemeSource theme);
@@ -212,12 +217,16 @@ JsonNode *module_request(const char *app_id, JsonObject *request, GError **error
 void module_app_detached(const char *app_id);
 
 // ============================================================================
-// The desktop's tray and power (tray.c, power.c)
+// The desktop's tray, docks and power (tray.c, badge.c, power.c)
 // ============================================================================
 
 JsonNode *set_tray(Session *session, JsonObject *spec, GError **error);
 void remove_tray(Session *session, gint64 id);
 void trays_session_ended(Session *session);
+
+// The count on the app's icon, 0 for none; FALSE with error set when it cannot be sent.
+gboolean set_badge(Session *session, const char *desktop_file, gint64 count, GError **error);
+void badge_session_ended(Session *session);
 
 void power_start(void);
 // The power state's members (on_battery, locked, idle, idle_since_us), added to a message being built.

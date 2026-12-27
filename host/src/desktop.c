@@ -2,12 +2,37 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-// The desktop around the windows: its screens, and its light or dark choice, read from the settings portal.
+// The desktop around the windows: its session bus, its screens, and its light or dark choice, read from the settings
+// portal.
 
 #include "daemon.h"
 
 static gboolean system_dark = FALSE;
 static Session *themed_session = NULL; // borrowed; cleared when that session ends
+
+// ============================================================================
+// The session bus
+// ============================================================================
+
+// GIO finds the bus from DBUS_SESSION_BUS_ADDRESS or $XDG_RUNTIME_DIR/bus; without either it would try to launch one.
+gboolean has_session_bus(void) {
+    if (g_getenv("DBUS_SESSION_BUS_ADDRESS"))
+        return TRUE;
+    g_autofree char *socket = g_build_filename(g_get_user_runtime_dir(), "bus", NULL);
+    return g_file_test(socket, G_FILE_TEST_EXISTS);
+}
+
+GDBusConnection *new_bus_connection(GError **error) {
+    if (!has_session_bus()) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "There is no session bus");
+        return NULL;
+    }
+    g_autofree char *address = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, NULL, error);
+    if (!address)
+        return NULL;
+    GDBusConnectionFlags flags = G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION;
+    return g_dbus_connection_new_for_address_sync(address, flags, NULL, NULL, error);
+}
 
 // ============================================================================
 // Displays
@@ -141,14 +166,6 @@ static void on_setting_changed(GDBusConnection *bus, const char *sender, const c
 }
 
 // Phosh, GNOME, KDE and most portals serve the desktop's choice; with no session bus or portal it stays light.
-// GIO finds the bus from DBUS_SESSION_BUS_ADDRESS or $XDG_RUNTIME_DIR/bus; without either it would try to launch one.
-static gboolean has_session_bus(void) {
-    if (g_getenv("DBUS_SESSION_BUS_ADDRESS"))
-        return TRUE;
-    g_autofree char *socket = g_build_filename(g_get_user_runtime_dir(), "bus", NULL);
-    return g_file_test(socket, G_FILE_TEST_EXISTS);
-}
-
 static void read_system_theme(void) {
     g_autoptr(GError) error = NULL;
     GDBusConnection *bus = has_session_bus() ? g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, &error) : NULL;
